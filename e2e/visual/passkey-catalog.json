@@ -4,6 +4,7 @@
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
+    "passkey-hardware.spec.ts",
     "passkey-own-keys.spec.ts",
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
@@ -2809,122 +2810,260 @@
     {
       "id": "hardware-closed",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-closed",
       "description": "/wallet/hardware before the wallet is open: the device selection and the way to open the wallet (phone)"
     },
     {
       "id": "hardware-closed-desktop",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed-desktop",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-closed-desktop",
       "description": "/wallet/hardware before the wallet is open: the device selection and the way to open the wallet (desktop)"
     },
     {
       "id": "hardware-open",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open",
       "description": "/wallet/hardware of an open wallet, opened from the settings: the device selection and the device accounts of wallet-api (phone)"
     },
     {
       "id": "hardware-open-desktop",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open-desktop",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open-desktop",
       "description": "/wallet/hardware of an open wallet: the device selection and the device accounts of wallet-api (desktop)"
     },
     {
       "id": "hardware-unsupported",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-unsupported",
       "description": "/wallet/hardware in Firefox: every device of the selection is marked as not available in this browser"
     },
     {
       "id": "hardware-unsupported-guide",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-unsupported-guide",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-unsupported-guide",
       "description": "/wallet/hardware in Firefox, Ledger chosen: the reason instead of the steps and the connect button"
     },
     {
       "id": "hardware-devices",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open",
       "description": "The device selection with the logos of the devices (shown in hardware-open)"
     },
     {
       "id": "wallet-choice",
       "source": "src/components/home/wallet/passkey-wallet-choice.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open",
       "description": "A row of the wallet selection, shared with the login screen (the devices of hardware-open)"
     },
     {
       "id": "hardware-guide-ledger",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-ledger",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-guide-ledger",
       "description": "The guide of a chosen Ledger: its steps and the connect button (phone)"
     },
     {
       "id": "hardware-guide-ledger-desktop",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-ledger-desktop",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-guide-ledger-desktop",
       "description": "The guide of a chosen Ledger: its steps and the connect button (desktop)"
     },
     {
       "id": "hardware-guide-trezor",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-trezor",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-guide-trezor",
       "description": "The guide of a chosen Trezor: its steps with Trezor Connect and the connect button"
     },
     {
       "id": "hardware-guide-bitbox",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-guide-bitbox",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-guide-bitbox",
       "description": "The guide of a chosen BitBox02: its steps with the pairing code and the connect button"
-    },
-    {
-      "id": "hardware-connecting",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
-      "description": "The guide while a device is asked to unlock and confirm"
-    },
-    {
-      "id": "hardware-pairing",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs a connected BitBox02 (or a device emulator), which the visual run has none of.",
-      "description": "The guide of a BitBox02 with its pairing steps and the pairing code to compare"
-    },
-    {
-      "id": "hardware-connect-error",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs a device chooser answered by a person or a device emulator, which the visual run has none of.",
-      "description": "The guide after a device did not connect (also a BitBox02 whose firmware must be updated), or its account could not be added"
-    },
-    {
-      "id": "hardware-connected",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs a connected Ledger, Trezor or BitBox02 (or a device emulator), which the visual run has none of.",
-      "description": "The guide after the connect: the connected note and the account of the device with its address check"
     },
     {
       "id": "hardware-accounts",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-open",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open",
       "description": "The device accounts wallet-api holds (shown in hardware-open)"
+    },
+    {
+      "id": "hardware-open-loading",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-open-loading",
+      "description": "The device selection while the device accounts are still loaded for the first time"
     },
     {
       "id": "hardware-load-error",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-load-error",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-load-error",
       "description": "The device accounts could not be loaded"
     },
     {
-      "id": "hardware-receive",
+      "id": "hardware-not-available",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-receive",
-      "description": "The row of a device account unfolded: its receive address in full, without a connected device"
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-not-available",
+      "description": "/wallet/hardware where wallet-api has no wallet management: hardware wallets are not available, and no device is offered"
+    },
+    {
+      "id": "hardware-offline",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-offline",
+      "description": "/wallet/hardware without the internet: own-key wallets are not available offline"
+    },
+    {
+      "id": "hardware-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-connecting",
+      "description": "The guide while the browser asks for the device"
+    },
+    {
+      "id": "hardware-connect-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-connect-error",
+      "description": "The guide after the visitor closed the device chooser"
+    },
+    {
+      "id": "hardware-pairing",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. The full-stack cases reach it with the firmware simulators (e2e-stack/specs/hardware-account*.spec.ts).",
+      "description": "The guide of a BitBox02 with its pairing steps and the pairing code to compare"
+    },
+    {
+      "id": "hardware-connected",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "unreachable": "Needs a connected device, which the visual run has none of. The full-stack cases reach it with the firmware simulators (e2e-stack/specs/hardware-account*.spec.ts).",
+      "description": "The view of an account while its device is connected: the connected note, «Confirm with your BitBox02» of an account that is not confirmed yet, and the note to follow the steps on the device"
+    },
+    {
+      "id": "hardware-account",
+      "source": "src/components/home/wallet/passkey-hardware-account.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account",
+      "description": "A device account that can send: balance, history, Receive, Send and the removal (phone)"
+    },
+    {
+      "id": "hardware-account-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-account.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-desktop",
+      "description": "A device account that can send: balance, history, Receive, Send and the removal (desktop)"
+    },
+    {
+      "id": "hardware-account-watch-only",
+      "source": "src/components/home/wallet/passkey-hardware-account.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-watch-only",
+      "description": "A device account whose key is not confirmed for this wallet: no Send"
+    },
+    {
+      "id": "hardware-account-capped",
+      "source": "src/components/home/wallet/passkey-hardware-account.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-capped",
+      "description": "A device account whose addresses wallet-api watches no more: the reason in place of the balance"
+    },
+    {
+      "id": "hardware-account-error",
+      "source": "src/components/home/wallet/passkey-hardware-account.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-error",
+      "description": "A device account that could not be loaded"
+    },
+    {
+      "id": "hardware-account-send-withdrawn",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-account-send-withdrawn",
+      "description": "The overview in place of an open Send once wallet-api no longer lets the account send, with the reason"
+    },
+    {
+      "id": "hardware-remove",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-remove",
+      "description": "The question before a device account is removed"
+    },
+    {
+      "id": "hardware-remove-pending",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-remove-pending",
+      "description": "The removal wallet-api refuses while a payment of the account is not final"
+    },
+    {
+      "id": "hardware-receive",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive",
+      "description": "The next receive address of a device account, with its check on the BitBox02 (phone)"
+    },
+    {
+      "id": "hardware-receive-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-desktop",
+      "description": "The next receive address of a device account, with its check on the BitBox02 (desktop)"
+    },
+    {
+      "id": "hardware-receive-moved",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-moved",
+      "description": "The receive address that followed after the one before was used"
+    },
+    {
+      "id": "hardware-receive-watch-only",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-watch-only",
+      "description": "The receive address of an account that is not confirmed and whose device is not connected"
+    },
+    {
+      "id": "hardware-receive-not-checkable",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-not-checkable",
+      "description": "The receive address of an account no device can show here"
+    },
+    {
+      "id": "hardware-receive-scanning",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-scanning",
+      "description": "An account without a receive address while wallet-api still reads it"
+    },
+    {
+      "id": "hardware-receive-reloading",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-reloading",
+      "description": "Receive of an account wallet-api still reads, while the read of its address runs"
+    },
+    {
+      "id": "hardware-receive-load-error",
+      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-receive-load-error",
+      "description": "Receive after the read of its address failed, with the reason"
     },
     {
       "id": "hardware-receive-check",
-      "source": "src/components/home/wallet/passkey-hardware-page.tsx",
-      "unreachable": "Needs a connected device (or a device emulator) to show the address on, which the visual run has none of.",
+      "source": "src/components/home/wallet/passkey-hardware-receive.tsx",
+      "unreachable": "Needs a connected device to show the address on, which the visual run has none of. The full-stack cases reach it with the firmware simulators (e2e-stack/specs/hardware-account*.spec.ts).",
       "description": "The address check on the device: comparing, same address, another address"
+    },
+    {
+      "id": "hardware-send-amount",
+      "source": "src/components/home/wallet/passkey-hardware-send.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-send-amount",
+      "description": "The amount of a payment of a device account (phone)"
+    },
+    {
+      "id": "hardware-send-amount-desktop",
+      "source": "src/components/home/wallet/passkey-hardware-send.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-send-amount-desktop",
+      "description": "The amount of a payment of a device account (desktop)"
+    },
+    {
+      "id": "hardware-send-connecting",
+      "source": "src/components/home/wallet/passkey-hardware-send.tsx",
+      "baseline": "passkey-hardware.spec.ts-passkey-hardware-send-connecting",
+      "description": "The payment waits for the BitBox02 of the account"
+    },
+    {
+      "id": "hardware-send-device",
+      "source": "src/components/home/wallet/passkey-hardware-send.tsx",
+      "unreachable": "Needs a connected BitBox02, which the visual run has none of. The full-stack cases reach it with the firmware simulators (e2e-stack/specs/hardware-account*.spec.ts).",
+      "description": "The payment of a device account at its BitBox02: check recipient, amount and fee there"
+    },
+    {
+      "id": "hardware-send-again",
+      "source": "src/components/home/wallet/passkey-hardware-send.tsx",
+      "unreachable": "Needs a payment signed by a BitBox02, which the visual run has none of. The full-stack cases reach it with the firmware simulators (e2e-stack/specs/hardware-account*.spec.ts).",
+      "description": "A payment signed on the BitBox02 whose confirmation was not given: confirm again or cancel"
     },
     {
       "id": "own-keys-list",

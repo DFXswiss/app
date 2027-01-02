@@ -399,6 +399,11 @@ describe('wallet package codes', () => {
       new WalletError('confirmation-failed', 'second confirmation'),
       'The payment could not be confirmed. Nothing was sent. Please try again.',
     ],
+    [
+      'payment-record-unavailable',
+      Object.assign(new Error('payment-record-unavailable'), { code: 'payment-record-unavailable' }),
+      'This browser cannot keep a payment safely. Open your wallet in another browser to send.',
+    ],
   ])('shows its own sentence for %s', (_code, error, sentence) => {
     expect(passkeyErrorMessage(error)).toContain(sentence);
     expect(lastUnshownErrorCode()).toBeUndefined();

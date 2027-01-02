@@ -586,6 +586,7 @@ describe('passkey payment', () => {
         await expect(passkeyResubmit(refusedAfterLoss())).resolves.toEqual({
           txid: keptSigned.txid,
           alreadySubmitted: true,
+          status: 'queued',
         });
         expect(mockOutcome).toHaveBeenCalledWith('prep-1');
         expect(mockSubmit).not.toHaveBeenCalled();

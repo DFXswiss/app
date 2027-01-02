@@ -181,11 +181,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // address itself comes only from wallet-api through WalletApi.
     'LIGHTNING_ADDRESS_DOMAINS',
     'lightningAddressOf',
-    // The 2-of-3 wallets of own keys: their descriptor and its checksum read and written on this device, the receive
-    // address derived from it and returned only when wallet-api names the same one, and the two signatures of the open key
-    // ring for them (the proof for wallet-api and one of a payment); no connection, no storage.
-    'MultisigWallet',
+    // The receive address of a wallet of own keys (a hardware wallet account, a 2-of-3 wallet): derived on this device
+    // from its registered public keys and returned only when wallet-api names the same one, and whether a hardware signer
+    // can show it; pure functions of wallet-api's answer, no connection, no storage.
     'walletReceiveAddress',
+    'hardwareCanShowAddress',
+    // The 2-of-3 wallets of own keys: their descriptor and its checksum read and written on this device, and the two
+    // signatures of the open key ring for them (the proof for wallet-api and one of a payment); no connection, no storage.
+    'MultisigWallet',
     'KeyRingMultisigSigner',
     'signMultisigKeyProof',
   ]),
@@ -250,8 +253,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'DeviceTransportError',
     'DEVICE_ERROR_TEXT',
   ]),
-  // The check that only a public account key with its origin goes to wallet-api.
-  'hardware/hardware-signer': new Set(['accountKey']),
+  // The check that only a public account key with its origin goes to wallet-api, and whether the connected device holds
+  // the account of a wallet.
+  'hardware/hardware-signer': new Set(['accountKey', 'holdsAccount']),
   // The connection to a BitBox02 as one key of a 2-of-3 wallet, and the same check for the key it adds.
   'hardware/multisig-transport': new Set([
     'openMultisigTransport',

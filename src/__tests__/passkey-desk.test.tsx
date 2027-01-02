@@ -6337,6 +6337,63 @@ describe('PasskeyDesk', () => {
     expect(pathname()).toBe('/wallet');
   });
 
+  // The panel itself, with what the desk hands it: its estimates move on with every live update, the payment does not.
+  it('keeps the rate a payment was prepared at beside newer estimates, and prepares anew when its option is chosen', async () => {
+    const btcAmount = FeatureFlags.walletBtcAmount;
+    FeatureFlags.walletBtcAmount = false;
+    try {
+      mockGetFees.mockResolvedValue({ rates: { fast: 20, normal: 2, slow: 1 } });
+      open();
+      await renderDesk();
+      await click('Send');
+      const { PasskeySendPanel } = jest.requireActual<typeof import('../components/home/wallet/passkey-transfer')>(
+        '../components/home/wallet/passkey-transfer',
+      );
+      type Panel = Parameters<typeof PasskeySendPanel>[0];
+      const to = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
+      let feeRate = 20;
+      const send = jest.fn<ReturnType<Panel['send']>, Parameters<Panel['send']>>(async (_input, confirm) => {
+        await confirm({ destination: to, amount: 15000, fee: 141 * feeRate, feeRate, change: 1 });
+        return { txid: 'tx' };
+      });
+      const tree = () => {
+        const props = mockSendPanel.mock.calls.at(-1)?.[0] as Panel;
+        return (
+          <PasskeySendPanel {...props} send={send} fiat={undefined} availableSats={undefined} progress={undefined} />
+        );
+      };
+      const panel = render(tree());
+      const view = within(panel.container);
+      await act(async () => undefined);
+      await click('Enter', panel.container);
+      const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+      fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: to } });
+      await click('Continue', dialog);
+      fireEvent.change(view.getByLabelText('Amount (sats)'), { target: { value: '15000' } });
+      await click('Continue', panel.container);
+      const fast = () => view.getByRole('button', { name: /^Fast/ });
+      expect(fast()).toHaveTextContent('20 sat/vB');
+
+      feeRate = 2;
+      mockGetFees.mockResolvedValue({ rates: { fast: 2, normal: 2, slow: 1 } });
+      await act(async () => publishLiveVersion());
+      await act(async () => panel.rerender(tree()));
+      expect(fast()).toHaveTextContent('20 sat/vB');
+      expect(view.getByText('2820 sats')).toBeInTheDocument();
+      expect(view.getByTestId('passkey-send-fee-changed')).toHaveTextContent('2 sat/vB');
+      expect(send).toHaveBeenCalledTimes(1);
+
+      await act(async () => fireEvent.click(fast()));
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(fast()).toHaveTextContent(/^Fast2 sat\/vB$/);
+      expect(view.getByText('282 sats')).toBeInTheDocument();
+      expect(view.queryByTestId('passkey-send-fee-changed')).not.toBeInTheDocument();
+      expect(view.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    } finally {
+      FeatureFlags.walletBtcAmount = btcAmount;
+    }
+  });
+
   // The row a submit read after a refusal by the network (checkedSubmit) is known when the send settles.
   it('announces a payment the network refused after its submit with its open outcome, never as sent', async () => {
     let finish: (result: { txid: string }) => void = () => undefined;

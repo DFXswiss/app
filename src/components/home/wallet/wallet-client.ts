@@ -40,11 +40,14 @@ import {
   WalletManagement,
   type KeyValueStore,
   type BeforeSignCheck,
+  type BitcoinAccountKeys,
+  type BitcoinPsbtSigner,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
   type OpenCryptoPayRecoveryOptions,
   type OpenCryptoPaySendOptions,
   type OpenedImportedWallet,
+  type PreparedBitcoinAccountSend,
   type PreparedSparkConfirmation,
   type TransactionConfirmer,
   type SparkLnurlPayRequest,
@@ -132,10 +135,11 @@ const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
 // password, the password key, the seed or key bytes. One store per tab, made on first use. The same store keeps the
 // open session for a reload (passkey-reload.ts): its token and, for a PRF wallet, its words encrypted under a
-// non-extractable key of that session.
+// non-extractable key of that session; and the payments of a device account whose end is not known
+// (passkey-hardware-kept.ts).
 let deviceStore: KeyValueStore | undefined;
 
-function passwordDeviceStore(): KeyValueStore {
+export function passwordDeviceStore(): KeyValueStore {
   deviceStore ??= createDefaultKeyValueStore();
   return deviceStore;
 }
@@ -163,6 +167,29 @@ export type WalletBitcoinSend = BitcoinSend<WalletSubmitConfirmation>;
 
 // The gate every send carries: the passkey ceremony of a passkey session, the password of an e-mail session.
 type SendGate = { confirmTransaction: TransactionConfirmer<WalletSubmitConfirmation> };
+
+// The send of a device account (one BitBox02): its public keys and its device in place of a key ring. The device keeps a
+// request on its screen for as long as it likes, so this send holds no lock off: `ended` aborts and the send rejects at
+// once with `sign-check-refused` when its session ends, when the browser goes offline or on `end()`. `release` stops
+// following the session once the payment is over.
+export interface DeviceSend {
+  sender: WalletBitcoinSend;
+  ended: AbortSignal;
+  // Whether the lock, a sign-out or the lost internet ended this send, and not the view that called `end()`.
+  readonly closed: boolean;
+  end(): void;
+  release(): void;
+}
+export type { BitcoinAccountKeys, BitcoinPsbtSigner, PreparedBitcoinAccountSend };
+
+// Keeps the signed payment of a device account before its submit goes out (passkey-hardware-kept.ts). `maybeSent`: an
+// earlier submit of it may have arrived, so the device must keep it already.
+export type KeepBeforeSubmit = (
+  prepared: PreparedBitcoinAccountSend,
+  signed: Parameters<WalletBitcoinSend['submit']>[1],
+  confirmation: WalletSubmitConfirmation | undefined,
+  maybeSent: boolean,
+) => Promise<void>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
@@ -455,8 +482,9 @@ type ReviewedPayment = (
 // Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second, and no
 // unsigned payment stays prepared behind a page that ended it: the payment is released on wallet-api, its coins are
 // free, and the person starts over. A release that fails changes nothing for the person: the payment is never submitted,
-// and the next prepare takes its place.
-function giveUpUnsent(send: WalletBitcoinSend): void {
+// and the next prepare takes its place. `signedKept`: the page asks for the confirmation of a signed payment again (a
+// device account, sendFromDevice of passkey-hardware-payment.ts) and releases it itself, so it is not released here.
+function giveUpUnsent(send: WalletBitcoinSend, signedKept: boolean): void {
   const methods = send as unknown as Record<string, ReviewedPayment>;
   for (const name of ['send', 'cancelPayment', 'speedUp']) {
     const run = methods[name];
@@ -469,7 +497,7 @@ function giveUpUnsent(send: WalletBitcoinSend): void {
       try {
         return await run.call(send, what, review, ...options);
       } catch (error) {
-        const prepareId = unconfirmedPrepareId(error) ?? keptPrepareId(error, shown);
+        const prepareId = (signedKept ? undefined : unconfirmedPrepareId(error)) ?? keptPrepareId(error, shown);
         if (prepareId !== undefined) await send.cancel(prepareId).catch(() => undefined);
         throw error;
       }
@@ -587,28 +615,10 @@ export function createWalletClient() {
     return { confirmTransaction: (payment) => confirmTransactionWithPasskey(gateAuth, payment) };
   }
 
-  // Every BitcoinSend of a session carries the gate. A submit wallet-api refuses with TransactionConfirmationRequired
+  // Every BitcoinSend of a session, of a key ring or of a device, submits through this. A submit wallet-api refuses with TransactionConfirmationRequired
   // was signed while this tab took the feature for off: the state is forgotten, so the next payment reads the config
   // again and confirms. Nothing was queued (the package released the payment); the refusal stands for this one.
-  // It carries the app's check before the signature as well (openSessionCheck), for a send of the desk, a sale, the
-  // cancellation of a payment and a send of an imported wallet alike.
-  // `further`: a check of the caller for the same moment, asked only while the session check answers `true`. The payment
-  // of a swap asks there whether its order still holds (wallet-swap-bitcoin.ts): the confirmation can outlast the order.
-  function gatedSend(
-    session: OpenPasskey,
-    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction' | 'beforeSign'>,
-    further?: BeforeSignCheck,
-  ): WalletBitcoinSend {
-    const open = openSessionCheck(session, options.keys);
-    const beforeSign: BeforeSignCheck = further
-      ? async (...args: Parameters<BeforeSignCheck>) =>
-          (await open(...args)) === true && (await further(...args)) === true
-      : open;
-    const send = new BitcoinSend<WalletSubmitConfirmation>({
-      ...options,
-      ...transactionGate(session),
-      beforeSign,
-    });
+  function watchSubmit(session: OpenPasskey, send: WalletBitcoinSend, signedKept = false): WalletBitcoinSend {
     const submit = send.submit.bind(send);
     send.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
       try {
@@ -622,8 +632,100 @@ export function createWalletClient() {
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
-    giveUpUnsent(send);
+    giveUpUnsent(send, signedKept);
     return send;
+  }
+
+  // Every BitcoinSend of a key ring carries the gate and the app's check before the signature (openSessionCheck), for a
+  // send of the desk, a sale, the cancellation of a payment and a send of an imported wallet alike.
+  // `further`: a check of the caller for the same moment, asked only while the session check answers `true`. The payment
+  // of a swap asks there whether its order still holds (wallet-swap-bitcoin.ts): the confirmation can outlast the order.
+  function gatedSend(
+    session: OpenPasskey,
+    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction' | 'beforeSign'>,
+    further?: BeforeSignCheck,
+  ): WalletBitcoinSend {
+    const open = openSessionCheck(session, options.keys);
+    const beforeSign: BeforeSignCheck = further
+      ? async (...args: Parameters<BeforeSignCheck>) =>
+          (await open(...args)) === true && (await further(...args)) === true
+      : open;
+    return watchSubmit(
+      session,
+      new BitcoinSend<WalletSubmitConfirmation>({
+        ...options,
+        ...transactionGate(session),
+        beforeSign,
+      }),
+    );
+  }
+
+  // The same gate and the same check for the send of a device account, without a key ring that could be wiped. `keep`
+  // writes the signed payment to the device first: one that cannot be kept is not submitted, and neither is one whose
+  // send ended while it was written. A payment that may have been sent goes through `keep` as well before it is submitted
+  // again; no end of the send holds it off, and it is never released here.
+  function deviceSend(
+    session: OpenPasskey,
+    device: { account: BitcoinAccountKeys; signer: BitcoinPsbtSigner },
+    keep: KeepBeforeSubmit,
+  ): DeviceSend {
+    const open = () => sameSession(getOpenPasskey(), session) && isOnline();
+    const sender = watchSubmit(
+      session,
+      new BitcoinSend<WalletSubmitConfirmation>({
+        api,
+        token: session.token,
+        ...device,
+        ...transactionGate(session),
+        beforeSign: open,
+      }),
+      true,
+    );
+    const ended = new AbortController();
+    const submit = sender.submit.bind(sender);
+    let submitted = false;
+    sender.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
+      const [prepared, signed, options] = args;
+      const maybeSent = options?.outcomeUnknown === true;
+      try {
+        await keep(prepared as PreparedBitcoinAccountSend, signed, options?.confirmation, maybeSent);
+        if (!maybeSent && !submitted && ended.signal.aborted) {
+          throw Object.assign(new Error('The send has ended'), { code: 'sign-check-refused' });
+        }
+      } catch (error) {
+        // Nothing was submitted: the coins are free at once where wallet-api answers.
+        if (!maybeSent) sender.cancel(prepared.prepare.prepareId).catch(() => undefined);
+        throw error;
+      }
+      submitted = true;
+      return submit(...args);
+    }) as WalletBitcoinSend['submit'];
+    let closed = false;
+    const end = (gone = false) => {
+      // The first end counts. A view that goes with the session can call it before this send heard of the lock.
+      if (!ended.signal.aborted) closed = gone || !open();
+      ended.abort();
+      sender.end();
+    };
+    const follow = () => {
+      if (!open()) end();
+    };
+    const unsubscribe = subscribeOpenPasskey(follow);
+    const offline = () => end(true);
+    window.addEventListener('offline', offline);
+    follow();
+    return {
+      sender,
+      ended: ended.signal,
+      get closed() {
+        return closed;
+      },
+      end: () => end(),
+      release: () => {
+        unsubscribe();
+        window.removeEventListener('offline', offline);
+      },
+    };
   }
 
   // A password session opened with the key this device kept holds no password key: neither its imported seeds nor the
@@ -1336,6 +1438,8 @@ export function createWalletClient() {
     // `beforeSign`: the caller's own check between the confirmation and the signature (gatedSend).
     bitcoinSend: (session: OpenPasskey, keys: KeyRing, beforeSign?: BeforeSignCheck): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }, beforeSign),
+    // The send of a device account under /wallet/hardware: the same steps with the device in place of the key ring.
+    deviceSend,
     // The own-key multisig wallets under /wallet/ultra: the send, and wallet-api's routes of a key set. They are asked
     // only where wallet-api's Ultra account view names its signal `ownKeys` (SWI-2 of docs/own-key-wallets.md).
     multisigSend,

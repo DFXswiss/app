@@ -57,6 +57,25 @@ beforeEach(() => {
 });
 afterAll(() => share(undefined));
 
+// An address a device still checks, or showed differently, is handed to nobody (the Receive view of a device account).
+describe('ReceiveDeposit with a locked address', () => {
+  it.each([
+    ['the glass design', glass],
+    ['the classic design', (view: ReactNode) => <main>{view}</main>],
+  ])('draws no code and turns Copy and Share off in %s', (_name, frame) => {
+    share(jest.fn().mockResolvedValue(undefined));
+    const view = render(frame(<ReceiveDeposit shown={BITCOIN} whole={false} locked />));
+    expect(screen.queryByTestId('qr')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-receive-qr')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled();
+    view.rerender(frame(<ReceiveDeposit shown={BITCOIN} whole={false} />));
+    expect(screen.getByTestId('qr')).toHaveAttribute('data-value', BITCOIN);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled();
+  });
+});
+
 describe('ReceiveDeposit in the glass design', () => {
   it('shows a black code on white and the address in one line that opens and closes on a tap', () => {
     const view = render(glass(<ReceiveDeposit shown={BITCOIN} whole={false} />));

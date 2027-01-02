@@ -55,8 +55,14 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
-import { followInviteSwitches, followSwitch, switchEntryPointsOff } from './fixtures/follow-switch';
+import {
+  followInviteSwitches,
+  followSwitch,
+  followWalletApiFeature,
+  switchEntryPointsOff,
+} from './fixtures/follow-switch';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
+import { walletApiFeatures } from './fixtures/wallet-api';
 import {
   ensurePasskeyPage,
   installVirtualPasskey,
@@ -1797,10 +1803,11 @@ test.describe('Auth area e2e', () => {
     expect(await webAuthnCalls()).toBe(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets). Before a passkey wallet is open the page offers the device selection and
-  // sends the visitor to open the wallet first. Connecting a device needs wallet-api in this harness and the released
-  // hardware signers; docs/hardware-wallets.md names what this case does not prove yet. While the switch is off the
-  // route shows what the app shows for a path it does not know, and wallet-api refuses the wallet list the page needs.
+  // /wallet/hardware (switch hardwareWallets). Before a wallet is open the page offers the device selection and sends the
+  // visitor to open the wallet first, where wallet-api has `walletManagement`; where it has not, it says that hardware
+  // wallets are not available and offers no device (PW-OFF-012). hardware-wallet.spec.ts covers the page of an open
+  // wallet. While the switch is off the route shows what the app shows for a path it does not know, and wallet-api
+  // refuses the wallet list the page needs.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
@@ -1816,6 +1823,15 @@ test.describe('Auth area e2e', () => {
 
     await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toBeVisible({ timeout: 20000 });
     const devices = page.getByRole('group', { name: 'Devices' });
+    if (!followWalletApiFeature(await walletApiFeatures(), 'walletManagement')) {
+      await expect(page.getByText('Hardware wallets are not available for this wallet right now.')).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(devices).toHaveCount(0);
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+      return;
+    }
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
       await expect(devices.getByRole('button', { name: device })).toBeVisible();
     }

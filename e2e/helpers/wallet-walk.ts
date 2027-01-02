@@ -14,6 +14,7 @@ import {
   uncoverWords,
 } from './passkey-spec';
 import {
+  BITCOIN_ONLY,
   DESK_CONFIG,
   DESK_RECEIVED,
   DESK_SENT,
@@ -87,15 +88,21 @@ const WATCHED_WALLET = {
   addresses: [],
   secret: null,
 };
-// The account of a hardware wallet with its first address.
+// The account of a BitBox02 that can send, with its first address: the page derives it from the descriptor itself.
 const DEVICE_ACCOUNT = {
   ...WATCHED_WALLET,
   id: '0b7c2d4e-5f60-4a1b-9c2d-3e4f5a6b7c8d',
   kind: 'xpub',
+  watchOnly: false,
+  spendableScriptTypes: ['wpkh'],
+  readOnlyReason: null,
+  descriptor:
+    'wpkh([f23a9c01/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)',
+  device: { bound: true },
   addresses: [
     {
       blockchain: 'BitcoinRegtest',
-      address: SEND_DESTINATION,
+      address: 'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
       scriptType: 'wpkh',
       descriptor: null,
       chain: 0,
@@ -488,19 +495,30 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
   },
 
   'the hardware wallets': async (page, look) => {
-    await openWallet(page);
+    // The page offers its devices and accounts only where wallet-api names both features.
+    const features = { ...BITCOIN_ONLY.features, walletManagement: true, hardwareWallets: true };
+    await openWallet(page, { config: { ...BITCOIN_ONLY, features } });
     // The page asks for the device accounts with a query (`?kind=xpub&blockchain=…`).
     await page.route(/\/v1\/wallet\/wallets(\?.*)?$/, (route) =>
       route.request().method() === 'GET' ? fulfillJson(route, { items: [DEVICE_ACCOUNT] }) : route.fallback(),
     );
     await goTo(page, '/wallet/hardware?feature=Passkey');
     await expect(page.getByRole('button', { name: 'Ledger' })).toBeVisible();
-    const account = page.locator('[data-hardware-account]').getByRole('button', { name: /^Bitcoin account/ });
+    const account = page.locator('button[data-hardware-account]');
     await expect(account).toBeVisible();
     await look('devices');
     await account.click();
-    await expect(page.getByTestId('hardware-receive-address')).toBeVisible();
+    await expect(page.getByTestId('hardware-balance')).toBeVisible();
+    await look('device account');
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await expect(page.getByTestId('passkey-receive-address')).toBeVisible();
     await look('address of a device account');
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('passkey-send-form')).toBeVisible();
+    await look('payment of a device account');
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('button', { name: 'Ledger' }).click();
     await expect(page.getByRole('button', { name: 'Connect Ledger with USB' })).toBeVisible();
     await look('connect a device');

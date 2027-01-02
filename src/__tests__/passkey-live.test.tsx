@@ -950,6 +950,17 @@ describe('the safety poll', () => {
     expect(liveVersionPolled()).toBe(false);
   });
 
+  it('marks no load a focus asks for after one of the poll', async () => {
+    await untilPoll();
+    await advance(LIVE_DEBOUNCE_MS);
+    const polled = getLiveVersion();
+    expect(liveVersionPolled()).toBe(true);
+    window.dispatchEvent(new Event('focus'));
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(getLiveVersion()).toBe(polled + 1);
+    expect(liveVersionPolled()).toBe(false);
+  });
+
   it('marks no load that a focus asked for as well', async () => {
     await untilPoll();
     window.dispatchEvent(new Event('focus'));
@@ -993,6 +1004,10 @@ describe('the safety poll', () => {
     };
     const news = accountNews(answer);
     expect(accountNews({ ...answer, receiveIndex: 4 })).toBe(news);
+    // The height of the chain and the confirmations move on with every block, which is no event of an account.
+    expect(
+      accountNews({ ...answer, tipHeight: 101, history: [{ txid: 'a', height: 0, confirmations: 2 }] } as object),
+    ).toBe(news);
     expect(accountNews({ ...answer, outgoing: [{ txid: 'b', status: 'queued', attempts: 2 }] })).toBe(news);
     expect(accountNews({ ...answer, outgoing: [{ txid: 'b', status: 'broadcast', attempts: 1 }] })).not.toBe(news);
     expect(accountNews({ ...answer, history: [{ txid: 'a', height: 7 }] })).not.toBe(news);

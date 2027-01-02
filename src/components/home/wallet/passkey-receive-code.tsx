@@ -23,7 +23,10 @@ export default function PasskeyReceiveCode({
   copied,
   onCopy,
   notice,
+  locked = false,
 }: {
+  // The address is not to be handed on now: no code is drawn, and Copy and Share are off.
+  locked?: boolean;
   address: string;
   whole: boolean;
   sign?: QrSign;
@@ -57,7 +60,9 @@ export default function PasskeyReceiveCode({
           ) : null}
         </div>
         <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-          {address !== '' ? <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} /> : null}
+          {address !== '' && !locked ? (
+            <QrBasic data={code} frame={false} mark={sign && <PasskeyQrMark sign={sign} />} />
+          ) : null}
         </div>
         <button
           type="button"
@@ -74,7 +79,7 @@ export default function PasskeyReceiveCode({
           )}
         </button>
         <div className="passkey-receive-buttons">
-          <button type="button" className="passkey-glass-button" onClick={onCopy}>
+          <button type="button" className="passkey-glass-button" disabled={locked} onClick={onCopy}>
             <GlassIcon path="M9 9h10v10H9zM5 15V5h10" className="h-5 w-5 shrink-0" />
             {t(copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
           </button>
@@ -82,6 +87,7 @@ export default function PasskeyReceiveCode({
             <button
               type="button"
               className="passkey-glass-button"
+              disabled={locked}
               onClick={() =>
                 void share.call(navigator, { text: request ? request.payload : address }).catch(() => undefined)
               }

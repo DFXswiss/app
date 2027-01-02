@@ -1,10 +1,10 @@
 /**
- * What a BitBox02 and the maker's library do, shown with the maker's firmware simulators (compose.yml, bitbox02-*)
- * before the wallet builds on it: the proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry.
- * The page is one of the harness (fixtures/bitbox02-page.ts), without the app's code. The proofs run on
- * `@bitboxswiss/bitbox-api`, which the signer uses; the last case shows the limit of its predecessor `bitbox-api`,
- * which the BitBox02 sign-in of the main app uses and on which proof 11 failed. Proof 1 is the first BitBox02 case of
- * hardware-wallet.spec.ts, on the app's own page.
+ * What a BitBox02 and the maker's library do, shown with the maker's firmware simulators (compose.yml, bitbox02-*): the
+ * proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry. The page is one of the harness
+ * (fixtures/bitbox02-page.ts) that runs the library alone, without the app's code. The proofs run on
+ * `@bitboxswiss/bitbox-api`, which the signers of the wallet use; the last case shows the limit of its predecessor
+ * `bitbox-api`, which the BitBox02 sign-in of the main app uses and on which proof 11 failed. Proof 1 is the first
+ * BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
  *
  * Owns no route. Every case prints what it saw as `proof <number>: …`, so the output of a run is the evidence.
  */
@@ -381,6 +381,7 @@ test.describe('A BitBox02 firmware simulator', () => {
         expect(await outcome()).toBe('waiting');
         expect(bodies(shownAfter).filter((body) => body.includes(message))).toEqual([]);
         if (passing === 0) expect(shownBefore).toEqual([]);
+        else expect(bodies(shownBefore).some((body) => body.includes(message))).toBe(true);
       });
     }
   }

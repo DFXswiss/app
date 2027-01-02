@@ -5,7 +5,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
 }));
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   EMAIL_LOGIN_FEATURE,
   isLoadedWalletFeatureEnabled,
@@ -17,6 +17,7 @@ import {
   RETRY_DELAYS_MS,
   subscribeWalletFeatures,
   useWalletFeature,
+  useWalletFeatureState,
 } from '../components/home/wallet/passkey-wallet-features';
 
 describe('isWalletFeatureEnabled', () => {
@@ -416,6 +417,28 @@ describe('the loaded wallet features', () => {
       await settle();
       expect(mockWalletConfig).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('tells a config on its way from a feature that is off or on', async () => {
+    let answer!: (config: unknown) => void;
+    mockWalletConfig.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const on = renderHook(() => useWalletFeatureState('walletManagement'));
+    const off = renderHook(() => useWalletFeatureState('hardwareWallets'));
+    expect([on.result.current, off.result.current]).toEqual(['loading', 'loading']);
+    await act(async () => answer({ features: { walletManagement: true } }));
+    expect([on.result.current, off.result.current]).toEqual(['on', 'off']);
+    on.unmount();
+    off.unmount();
+  });
+
+  it('says off after a failed load, and on once a later one answers', async () => {
+    mockWalletConfig.mockRejectedValueOnce(new Error('network'));
+    const { result, unmount } = renderHook(() => useWalletFeatureState('walletManagement'));
+    await waitFor(() => expect(result.current).toBe('off'));
+    mockWalletConfig.mockResolvedValue({ features: { walletManagement: true } });
+    await act(async () => loadWalletFeatures());
+    expect(result.current).toBe('on');
+    unmount();
   });
 
   it('renders a screen again once the config is in', async () => {

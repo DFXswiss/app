@@ -26,11 +26,12 @@ function node(path: string): ethers.utils.HDNode {
   return ethers.utils.HDNode.fromMnemonic(TREZOR_TEST_MNEMONIC).derivePath(path);
 }
 
-/** The native SegWit (P2WPKH, `bc1q…`) mainnet address of a BIP-84 path. */
+/** The native SegWit (P2WPKH) address of a BIP-84 path: `bc1q…` for coin type 0, `bcrt1q…` of regtest for 1. */
 export function trezorBitcoinAddress(path: string): string {
-  if (!path.startsWith("m/84'/0'/")) throw new Error(`trezorBitcoinAddress: only BIP-84 mainnet paths, got ${path}`);
+  const prefix = path.startsWith("m/84'/0'/") ? 'bc' : path.startsWith("m/84'/1'/") ? 'bcrt' : undefined;
+  if (!prefix) throw new Error(`trezorBitcoinAddress: only BIP-84 paths of mainnet and regtest, got ${path}`);
   const hash160 = ethers.utils.arrayify(ethers.utils.ripemd160(ethers.utils.sha256(node(path).publicKey)));
-  return segwitV0Address('bc', hash160);
+  return segwitV0Address(prefix, hash160);
 }
 
 /** The Ethereum address of a BIP-44 path. */

@@ -1,5 +1,5 @@
 import type { BitBox02MultisigSigner as PackageSigner } from '@dfx.swiss/wallet/hardware/bitbox02';
-import { deviceError, DeviceTransportError, type OpenDeviceOptions } from './device-transport';
+import { closeDeviceTransport, connectSigner, deviceError, type OpenDeviceOptions } from './device-transport';
 import { NOT_A_PUBLIC_ACCOUNT } from './hardware-signer';
 
 // The connection to a BitBox02 as one key of a 2-of-3 multisig wallet of own keys (/wallet/ultra). As for every device
@@ -34,47 +34,25 @@ export function multisigAccountKey(key: MultisigDeviceKey | undefined): Multisig
   return key;
 }
 
-export interface OpenMultisigOptions extends OpenDeviceOptions {
-  /** Gives the connect up: its signer is closed at once, asks the browser for no device and never reaches the page. */
-  signal?: AbortSignal;
-}
-
 /** Opens a BitBox02 as one key of a 2-of-3 multisig wallet and reads that key; the signer stays connected. */
-export async function openMultisigTransport(options: OpenMultisigOptions): Promise<MultisigDeviceSigner> {
-  const { signal } = options;
-  let signer: MultisigDeviceSigner | undefined;
-  const stop = () => {
-    if (signer) void closeMultisigTransport(signer);
-  };
-  const goOn = () => {
-    if (signal?.aborted) throw new DeviceTransportError('cancelled', 'The connect of the bitbox02 was given up');
-  };
-  signal?.addEventListener('abort', stop);
+export async function openMultisigTransport(options: OpenDeviceOptions): Promise<MultisigDeviceSigner> {
   try {
-    const { BitBox02MultisigSigner } = await import('@dfx.swiss/wallet/hardware/bitbox02');
-    goOn();
-    signer = new BitBox02MultisigSigner({
-      bitcoinNetwork: options.bitcoinNetwork,
-      gate: options.env ? { env: options.env } : undefined,
-      onPairingCode: options.onPairingCode,
-      onClose: options.onClose,
-    });
-    await signer.connect();
-    goOn();
-    return signer;
+    return (await connectSigner('bitbox02', options.signal, async () => {
+      const { BitBox02MultisigSigner } = await import('@dfx.swiss/wallet/hardware/bitbox02');
+      // Given up while the module loaded: no signer is built, and connectSigner ends the connect as cancelled.
+      if (options.signal?.aborted) return undefined;
+      return new BitBox02MultisigSigner({
+        bitcoinNetwork: options.bitcoinNetwork,
+        gate: options.env ? { env: options.env } : undefined,
+        onPairingCode: options.onPairingCode,
+        onClose: options.onClose,
+      });
+    })) as MultisigDeviceSigner;
   } catch (error) {
-    if (signer) await closeMultisigTransport(signer);
     throw deviceError(error);
-  } finally {
-    signal?.removeEventListener('abort', stop);
   }
 }
 
-// Closing never throws: a device that was unplugged is closed already.
 export async function closeMultisigTransport(signer: Pick<MultisigDeviceSigner, 'disconnect'>): Promise<void> {
-  try {
-    await signer.disconnect();
-  } catch {
-    // Already closed.
-  }
+  await closeDeviceTransport(signer);
 }

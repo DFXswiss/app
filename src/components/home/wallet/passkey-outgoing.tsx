@@ -1,4 +1,4 @@
-import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { WalletBitcoinAccount, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
 import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
@@ -28,6 +28,9 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
   replaced: 'Cancelled',
 };
 export const CANCELLING_TITLE = 'Cancelling…';
+// wallet-api's status of a payment of a device account that was prepared, by any session of the account, and not
+// submitted: nothing was signed or sent. The statuses of @dfx.swiss/core do not name it yet.
+const PREPARED = 'prepared' as string;
 // A replacement another version of its payment beat: it was sent (or refused), but it never will be in a block.
 export const NOT_CONFIRMED = 'Not confirmed';
 
@@ -92,6 +95,41 @@ function titleOf(row: WalletBitcoinOutgoing, sale: boolean): string {
   return statusTitle(row, sale);
 }
 
+type SentAccount = Pick<WalletBitcoinAccount, 'history' | 'outgoing'>;
+
+/** A submitted payment. Two prepared payments can have the same transaction: only the `prepareId` tells them apart. */
+export interface SubmittedPayment {
+  prepareId?: string;
+  txid: string;
+}
+
+// The states of an outbox row that the chain itself shows, so they hold for the transaction, whichever prepared payment
+// it was submitted for. Every other state is wallet-api's word on the submit of one prepared payment.
+const SHOWN_BY_CHAIN: readonly WalletBitcoinOutgoing['status'][] = ['broadcast', 'confirmed', 'replaced'];
+
+/** Whether the network has the payment, or a block holds it or what replaced it. */
+export function shownByChain(row: WalletBitcoinOutgoing | undefined): boolean {
+  return row !== undefined && SHOWN_BY_CHAIN.includes(row.status);
+}
+
+/**
+ * The row of a payment of a device account that was submitted, in the account answer: undefined while it names no news of
+ * it, because it does not list the payment or the payment is still prepared. What the chain shows of the transaction
+ * counts before wallet-api's word on this submit, also where only the history lists it; the refusal of another payment
+ * with the same transaction says nothing of this one.
+ */
+export function accountPayment(
+  account: SentAccount,
+  { prepareId, txid }: SubmittedPayment,
+): WalletBitcoinOutgoing | undefined {
+  const rows = (account.outgoing ?? []).filter((entry) => entry.status !== PREPARED);
+  const shown = rows.find((row) => row.txid === txid && shownByChain(row));
+  if (shown) return shown;
+  const entry = account.history.find((item) => item.txid === txid);
+  if (entry) return { txid, status: entry.confirmed ? 'confirmed' : 'broadcast' } as WalletBitcoinOutgoing;
+  return prepareId === undefined ? undefined : rows.find((row) => row.prepareId === prepareId);
+}
+
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
 // entry exists at all.
 export function offersCancel(row: WalletBitcoinOutgoing): boolean {
@@ -116,12 +154,14 @@ function replacedInBlock(row: WalletBitcoinOutgoing): boolean {
 // is in the history already and is left out here, and so is every replacement: a cancelled payment shows its state while
 // the cancellation waits for a block and leaves the list once it is cancelled, and a sped-up payment is listed once, by
 // itself (wallet-api's bitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an
-// incoming payment is no payment to anyone: it shows as a transfer to the wallet itself in the history only.
+// incoming payment is no payment to anyone: it shows as a transfer to the wallet itself in the history only. A payment
+// that is only prepared was never sent (PREPARED), so it is not listed at all.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const listed = (row: WalletBitcoinOutgoing) => !row.replacesTxid && !replacedInBlock(row) && !isChildRow(row);
+  const listed = (row: WalletBitcoinOutgoing) =>
+    row.status !== PREPARED && !row.replacesTxid && !replacedInBlock(row) && !isChildRow(row);
   const rows = outgoing.filter((row) => row.status !== 'confirmed' && listed(row));
   if (unresolved && listed(unresolved) && !rows.some((row) => row.txid === unresolved.txid)) {
     rows.unshift(unresolved);

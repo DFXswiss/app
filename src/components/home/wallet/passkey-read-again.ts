@@ -4,6 +4,11 @@
 export const READ_RETRY_MS = 1000;
 export const READ_RETRY_MAX_MS = 30_000;
 
+// wallet-api ended the session: no repeat of the read can succeed. A `final` for a read that only the session can end.
+export function sessionOver(error: unknown): boolean {
+  return (error as { statusCode?: unknown } | null)?.statusCode === 401;
+}
+
 // Reads now. A read that fails is repeated after 1 s, then doubled up to 30 s, until it is answered, until `final`
 // says that repeating does not change the failure (wallet-api's own refusal), or until the returned stop runs (the next
 // event, which starts a read of its own, or the end of the page). Nothing is handed on after the stop.

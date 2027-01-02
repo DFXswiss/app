@@ -2820,6 +2820,11 @@
     gap: 12px;
     padding-inline: var(--glass-gutter);
 
+    /* The address of a device account stands in the frame of the settings pages, which has its own gutter. */
+    main.passkey-step-main & {
+      padding-inline: 0;
+    }
+
     & .passkey-receive-fit {
       padding: 0;
     }

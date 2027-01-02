@@ -4,6 +4,7 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
+  accountPayment,
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
@@ -17,6 +18,7 @@ import {
   paymentRow,
   pendingBitcoinRow,
   saleOutgoingTitle,
+  shownByChain,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
 import { SALE_SPEEDING_UP } from '../components/home/wallet/passkey-sale';
@@ -89,6 +91,24 @@ describe('wallet-api payments in the history', () => {
     // The unresolved payment is shown also when the answer has no outgoing list with it.
     expect(shownOutgoing(queued, []).map((row) => row.txid)).toEqual(['q']);
     expect(shownOutgoing(undefined, [payment('c', 'confirmed')])).toEqual([]);
+  });
+
+  it('leaves out a payment that was only prepared: nothing of it was sent', () => {
+    const prepared = { ...payment('p', 'queued'), status: 'prepared', expiresAt: '2026-12-08T00:10:00.000Z' };
+    expect(shownOutgoing(undefined, [prepared, payment('b', 'broadcast')] as never).map((row) => row.txid)).toEqual([
+      'b',
+    ]);
+    expect(shownOutgoing(prepared as never, [])).toEqual([]);
+    // Among the versions of the answer it names no row of the history either.
+    const merged = historyWithPayments(
+      [chainRow('old', false)],
+      [{ id: 'old', txids: ['old'] }],
+      shownOutgoing(undefined, [prepared] as never),
+      byTxid as never,
+      t,
+      [prepared] as never,
+    );
+    expect(merged).toEqual([chainRow('old', false)]);
   });
 
   it("shows each payment the history does not hold as a row of its own with wallet-api's status, and opens its page", () => {
@@ -681,5 +701,51 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     // No account answer yet, or an entry without chain transactions.
     expect(pendingBitcoinRow(undefined, ['in'])).toBeUndefined();
     expect(pendingBitcoinRow(history, undefined)).toBeUndefined();
+  });
+});
+
+// What the account answer says of a submitted payment: the chain by its transaction, wallet-api's word on a submit by the
+// prepared payment alone.
+describe('the row of a submitted payment of a device account', () => {
+  const T = 'a'.repeat(64);
+  type Account = Parameters<typeof accountPayment>[0];
+  const row = (prepareId: string | null, status: string) => ({ ...payment(T, 'queued'), prepareId, status });
+  const found = (outgoing: object[], history: object[] = [], own: { prepareId?: string } = { prepareId: 'own' }) =>
+    accountPayment({ outgoing, history } as unknown as Account, { ...own, txid: T });
+
+  // `landed`: the network has it, or a block holds its end, so another payment may be sent beside it.
+  it.each([
+    ['queued', 'queued', false],
+    ['broadcast', 'broadcast', true],
+    ['confirmed', 'confirmed', true],
+    ['replaced', 'replaced', true],
+    ['rejected', 'rejected', false],
+    ['failed', 'failed', false],
+    ['prepared', undefined, false],
+  ])('is its own row %s with the status %s, landed: %s', (status, answer, landed) => {
+    const own = found([row('own', status)]);
+    expect(own?.status).toBe(answer);
+    expect(shownByChain(own)).toBe(landed);
+  });
+
+  it.each([
+    ['queued', undefined],
+    ['rejected', undefined],
+    ['failed', undefined],
+    ['broadcast', 'broadcast'],
+    ['confirmed', 'confirmed'],
+    ['replaced', 'replaced'],
+  ])('of the row %s of another payment with the same transaction has the status %s', (status, answer) => {
+    expect(found([row('other', status)])?.status).toBe(answer);
+    expect(found([row('other', status), row('own', 'prepared')])?.status).toBe(answer);
+    expect(found([row(null, status)], [], {})?.status).toBe(answer);
+  });
+
+  it('is what the chain shows before a refusal of its submit', () => {
+    expect(found([row('own', 'rejected'), row('other', 'confirmed')])?.status).toBe('confirmed');
+    expect(found([row('own', 'rejected')], [{ txid: T, confirmed: true }])).toEqual({ txid: T, status: 'confirmed' });
+    expect(found([row('own', 'failed')], [{ txid: T, confirmed: false }])).toEqual({ txid: T, status: 'broadcast' });
+    expect(found([], [{ txid: T, confirmed: false }])).toEqual({ txid: T, status: 'broadcast' });
+    expect(found([], [{ txid: 'b'.repeat(64), confirmed: true }])).toBeUndefined();
   });
 });

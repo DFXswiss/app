@@ -151,6 +151,7 @@ import {
   PASSKEY_CONFIRMATION_NO_PASSKEY,
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
+  confirmTransactionWithPasskey,
 } from '../components/home/wallet/passkey-transaction-gate';
 import PasskeySpeedUp, {
   isWaitRefusal,
@@ -1294,6 +1295,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   // (start the payment again) are not shown: they are not true for a speed-up.
   describe('the device refusals before the signature (wallet 2.0.0-beta.10)', () => {
     const refusal = (code: string) => Object.assign(new Error(`internal detail of ${code}`), { code });
+    const refusedBegin = (): Promise<never> =>
+      Promise.reject(Object.assign(refusal('PrepareExpired'), { statusCode: 410 }));
     const PAYMENT_ENDED = 'This payment can no longer be sent. Nothing was sent. Please start it again.';
     const PAYMENT_SIGN_CHECK = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
 
@@ -1382,6 +1385,47 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       } finally {
         clock.mockRestore();
       }
+    });
+
+    // wallet-api ended the prepared speed-up meanwhile and says so at the begin of the confirmation: the passkey gate
+    // and the password gate (which hands on wallet-api's own answer) have it prepared again alike.
+    it.each<[string, () => Promise<unknown>]>([
+      [
+        'passkey',
+        () =>
+          confirmTransactionWithPasskey(
+            { featureOn: async () => true, forgetFeature: jest.fn(), confirmTransaction: () => refusedBegin() },
+            { blockchain: 'Bitcoin', prepareId: 'su-2', txid: 'c'.repeat(64) },
+          ),
+      ],
+      ['password', () => refusedBegin()],
+    ])('prepares the speed-up again when wallet-api refuses the begin of the %s gate', async (_name, gate) => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2')).mockResolvedValueOnce(prepared({}, 'su-3'));
+      mockGate.mockImplementationOnce(gate);
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledWith('su-2');
+      expect(screen.getByText(SPEED_UP_PREPARED_AGAIN)).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+    });
+
+    // The same code below a submit whose outcome is open: the speed-up may have been sent, and Try again stays.
+    it('does not take an open submit for one that ended', async () => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(
+        Object.assign(submitError('submit-unknown', prepared({}, 'su-2')), { cause: refusal('PrepareExpired') }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(screen.queryByText(SPEED_UP_PREPARED_AGAIN)).not.toBeInTheDocument();
+      expect(screen.queryByText(SPEED_UP_EXPIRED)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeInTheDocument();
     });
 
     it('ends with its own sentence for sign-check-refused, signs nothing and offers no Try again', async () => {

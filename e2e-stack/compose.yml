@@ -1098,6 +1098,10 @@ services:
     environment:
       ENVIRONMENT: loc
       WALLET_LOC_PROFILE: dev
+      # Short lifetimes, so that a case sees a payment confirmation (one minute) and a request for a key proof (two
+      # minutes) expire (specs/fixtures/device-account.ts). wallet-api takes them in loc only.
+      WALLET_CONFIRMATION_LIFETIME_SECONDS: "60"
+      WALLET_KEY_PROOF_LIFETIME_SECONDS: "120"
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet

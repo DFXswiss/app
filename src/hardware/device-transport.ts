@@ -48,6 +48,8 @@ export interface OpenDeviceOptions {
    * the signer ends with the device error by itself.
    */
   onClose?: () => void;
+  /** Gives the connect up: its signer is closed at once, asks the browser for no device and never reaches the page. */
+  signal?: AbortSignal;
 }
 
 // The English source of the message each code shows (translated on screen).
@@ -58,8 +60,7 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
   'earlier-request':
     'The BitBox02 still shows an earlier request. End it on the device or unplug it, then connect again.',
   'pairing-rejected': 'The pairing was not confirmed on the device. Try again and confirm the code.',
-  // One code for a firmware below the lowest one: develop's `outdated` of #2698 and this change's `firmware` named the
-  // same refusal of the signer; the sentence is the one docs/own-key-wallets.md (PLT-2) gives.
+  // The one code of a firmware below the lowest one; the sentence is the one docs/own-key-wallets.md (PLT-2) gives.
   firmware: 'Update the firmware of your BitBox02 in the BitBoxApp.',
   message: 'This request could not be checked. Nothing was signed.',
   unavailable: 'The device connection could not be started. Reload the page and try again.',
@@ -171,7 +172,7 @@ export async function openDeviceTransport(
   try {
     return await openSigner(device, transport, options, TREZOR_SETTINGS);
   } catch (error) {
-    if (device !== 'trezor' || !localNetworkRefused(error)) throw deviceError(error);
+    if (device !== 'trezor' || options.signal?.aborted || !localNetworkRefused(error)) throw deviceError(error);
   }
   try {
     return await openSigner(device, transport, options, TREZOR_SUITE_WEB);
@@ -186,20 +187,52 @@ async function openSigner(
   options: OpenDeviceOptions,
   trezorSettings: Record<string, unknown>,
 ): Promise<DeviceSigner> {
-  let signer: DeviceSigner | undefined;
-  try {
-    signer = await createSigner(device, transport, options, trezorSettings);
-    if (signer) await signer.connect();
-  } catch (error) {
-    if (signer) await closeDeviceTransport(signer);
-    throw error;
-  }
+  const signer = await connectSigner(device, options.signal, () =>
+    createSigner(device, transport, options, trezorSettings),
+  );
   if (!signer) throw new DeviceTransportError('unavailable', `${device} does not connect over ${transport}`);
   return signer;
 }
 
+/**
+ * Connects the signer `create` builds and hands it over connected. One that fails, or is given up by `signal`, is closed.
+ * The connect of a device account and the one of a key of a 2-of-3 wallet (multisig-transport.ts) are both this one.
+ */
+export async function connectSigner<T extends ConnectedSigner>(
+  device: HardwareDevice,
+  signal: AbortSignal | undefined,
+  create: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+  let signer: T | undefined;
+  // A BitBox02 signer ends its running connect with this; one of another device may still open and is closed below.
+  const stop = () => {
+    if (signer) void closeDeviceTransport(signer);
+  };
+  const goOn = () => {
+    if (signal?.aborted) throw new DeviceTransportError('cancelled', `The connect of the ${device} was given up`);
+  };
+  signal?.addEventListener('abort', stop);
+  try {
+    signer = await create();
+    goOn();
+    if (signer) await signer.connect();
+    goOn();
+    return signer;
+  } catch (error) {
+    if (signer) await closeDeviceTransport(signer);
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+interface ConnectedSigner {
+  connect: () => Promise<unknown>;
+  disconnect: () => Promise<unknown>;
+}
+
 // Closing never throws: a device that was unplugged is closed already.
-export async function closeDeviceTransport(signer: DeviceSigner): Promise<void> {
+export async function closeDeviceTransport(signer: Pick<ConnectedSigner, 'disconnect'>): Promise<void> {
   try {
     await signer.disconnect();
   } catch {

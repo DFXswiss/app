@@ -38,6 +38,7 @@ import {
   HARDWARE_SECONDARY,
   HARDWARE_TEXT,
 } from './passkey-hardware-multisig-parts';
+import { CONFIRM_AGAIN, CONFIRM_ON_BITBOX } from './passkey-hardware-style';
 import {
   discardPrepared,
   keySetReview,
@@ -51,8 +52,7 @@ import {
   sentStatusOf,
 } from './passkey-hardware-multisig-payment';
 
-export const CONFIRM_ON_BITBOX = 'Check the recipient, the amount and the fee on your BitBox02 and confirm there.';
-export const CONFIRM_AGAIN = 'Confirm again';
+export { CONFIRM_AGAIN, CONFIRM_ON_BITBOX };
 export const SIGN_WITH_TWO = 'Sign with two BitBox02 instead';
 export const SIGN_WITH_WALLET = 'Sign with this wallet and one BitBox02';
 export const CONNECT_TO_SIGN = 'Connect a BitBox02 of this wallet to sign.';

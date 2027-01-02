@@ -122,6 +122,7 @@ async function renderSend(
     | 'onSell'
     | 'sellDisabled'
     | 'resubmit'
+    | 'signing'
     | 'onLeave'
     | 'availableSats'
     | 'availableOnly'
@@ -1997,6 +1998,138 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Payment sent' })).toHaveFocus();
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('abc123');
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
+
+  // A payment a hardware wallet signs can wait on the device for as long as the visitor likes: the review says so, and
+  // Back ends the payment there instead of leaving it to run.
+  it('shows the note of a payment a device signs, and hands Back to it while it submits', async () => {
+    const finished = deferred<{ txid: string }>();
+    const onBack = jest.fn();
+    await renderSend(
+      async (_input, confirm) => {
+        await confirm(REVIEW);
+        return finished.promise;
+      },
+      undefined,
+      undefined,
+      { signing: { note: <p>Confirm on the device</p>, onBack, onForm: jest.fn() } },
+    );
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.queryByText('Confirm on the device')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    // The fees are read once more first.
+    expect(await screen.findByText('Confirm on the device')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    // The payment decides what comes next: here it ends with its refusal.
+    expect(screen.getByTestId('passkey-send-review')).toBeInTheDocument();
+    await act(async () => finished.reject(coded('send-cancelled')));
+    expect(screen.queryByText('Confirm on the device')).not.toBeInTheDocument();
+  });
+
+  it('takes the Back of the page to the payment a device signs, and back to the amount before it is confirmed', async () => {
+    const onBack = jest.fn();
+    const onForm = jest.fn();
+    render(
+      <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={async (_input, confirm) => {
+            if (!(await confirm(REVIEW))) throw coded('send-cancelled');
+            return new Promise<SendResult>(() => undefined);
+          }}
+          onDone={jest.fn()}
+          network="regtest"
+          signing={{ note: null, onBack, onForm }}
+        />
+      </PasskeyWalletPage>,
+    );
+    await act(async () => undefined);
+    const pageBack = () => fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    pageBack();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onForm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await screen.findByRole('button', { name: 'Sending…' });
+    pageBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    // The payment still runs: no form is shown, so none is reported.
+    expect(onForm).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms nothing a device signs when Back is pressed while the fees are read right before', async () => {
+    const fees = deferred<typeof FEES>();
+    const decisions: boolean[] = [];
+    const loadFees = jest.fn(async () => FEES);
+    await renderSend(
+      async (_input, confirm) => {
+        decisions.push(await confirm(REVIEW));
+        throw coded('send-cancelled');
+      },
+      loadFees,
+      undefined,
+      { signing: { note: null, onBack: jest.fn(), onForm: jest.fn() } },
+    );
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    loadFees.mockImplementationOnce(() => fees.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await act(async () => fees.resolve(FEES));
+    expect(decisions).toEqual([false]);
+    expect(screen.queryByTestId('passkey-send-review')).not.toBeInTheDocument();
+    // The next review can be confirmed again.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+  });
+
+  // The page of a device account reads that account itself: the open wallet does not list the payment.
+  it('follows a kept payment by the row its page hands in, and reads none of the open wallet', async () => {
+    let row: { txid: string; status: string } | undefined;
+    const submittedRow = jest.fn((_txid: string) => row as never);
+    const failure = Object.assign(new Error('submit-unknown'), {
+      code: 'submit-unknown',
+      prepared: { prepare: { txid: 'device-tx' } },
+    });
+    const panel = () => (
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        resubmit={jest.fn()}
+        onDone={jest.fn()}
+        submittedRow={submittedRow}
+        progress={{ status: 'failed', input: INPUT, review: REVIEW, error: paymentErrorText(failure), failure }}
+      />
+    );
+    const view = render(panel());
+    await act(async () => undefined);
+    expect(submittedRow).toHaveBeenLastCalledWith('device-tx');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+
+    row = { txid: 'device-tx', status: 'rejected' };
+    await act(async () => view.rerender(panel()));
+    expect(screen.getByText('Payment sent, outcome open')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+
+    row = { txid: 'device-tx', status: 'confirmed' };
+    await act(async () => view.rerender(panel()));
+    expect(screen.getByText('Payment sent')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed')).toBeInTheDocument();
+    expect(mockFollowed).toEqual({ txid: undefined });
   });
 
   // A payment of a 2-of-3 wallet is signed step by step on the review, which says above and below it how it stands.

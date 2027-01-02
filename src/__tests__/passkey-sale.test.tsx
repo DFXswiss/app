@@ -41,6 +41,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { historyItems } from '../components/home/wallet/passkey-bitcoin';
+import { confirmTransactionWithPasskey } from '../components/home/wallet/passkey-transaction-gate';
 import { businessRow, businessStateText, fiatLegsText } from '../components/home/wallet/passkey-business';
 import { displayHistoryRows } from '../components/home/wallet/passkey-offline';
 import { historyWithPayments, outgoingTitle, paymentRow } from '../components/home/wallet/passkey-outgoing';
@@ -341,6 +342,33 @@ describe('the transaction page of a sale', () => {
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
   }
+
+  // wallet-api ended the prepared cancellation meanwhile and says so at the begin of the passkey confirmation.
+  it('answers an expired cancellation of a sale at the passkey gate in the words of a sale', async () => {
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    mockSend.mockImplementation(() =>
+      confirmTransactionWithPasskey(
+        {
+          featureOn: async () => true,
+          forgetFeature: jest.fn(),
+          confirmTransaction: () =>
+            Promise.reject(Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' })),
+        },
+        { blockchain: 'Bitcoin', prepareId: 'cancel-prep', txid: 'c'.repeat(64) },
+      ),
+    );
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    await confirmPreparedAgain();
+    expect(screen.getByRole('alert')).toHaveTextContent(SALE_CANCEL_EXPIRED);
+  });
 
   // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was
   // signed, and the cancellation of a sale is named in the words of a sale.

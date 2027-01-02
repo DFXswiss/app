@@ -86,6 +86,7 @@ export function loadWalletFeatures(): Promise<void> {
       loading = undefined;
       failures += 1;
       scheduleRetry();
+      publish();
     });
   return loading;
 }
@@ -125,6 +126,23 @@ export function useWalletFeature(name: string): boolean {
     void loadWalletFeatures();
   }, []);
   return enabled;
+}
+
+/** `loading` until a first load of the config ended; `off` also after a failed one, until a later try answers. */
+export type WalletFeatureState = 'loading' | 'on' | 'off';
+
+function walletFeatureState(name: string): WalletFeatureState {
+  if (isLoadedWalletFeatureEnabled(name)) return 'on';
+  return answered || failures > 0 ? 'off' : 'loading';
+}
+
+/** `useWalletFeature` for a screen that tells a config still on its way from a feature that is off. */
+export function useWalletFeatureState(name: string): WalletFeatureState {
+  const state = useSyncExternalStore(subscribeWalletFeatures, () => walletFeatureState(name));
+  useEffect(() => {
+    void loadWalletFeatures();
+  }, []);
+  return state;
 }
 
 /** Forgets the loaded features (tests). */

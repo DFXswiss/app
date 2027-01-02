@@ -220,7 +220,7 @@ test.describe('where more contrast is asked for', () => {
       },
       'the wallets': { wallets: ['ul[aria-label="Wallets"]', back] },
       'the hardware wallets': {
-        'address of a device account': ['.passkey-row-card:has([data-hardware-account])', back],
+        'address of a device account': ['.passkey-receive-card', back],
       },
     })) {
       test(`the surfaces are outlined with ${name}: ${walk}`, async ({ page }) => {

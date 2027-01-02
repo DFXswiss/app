@@ -1,6 +1,10 @@
 import BigNumber from 'bignumber.js';
 import type { SendFees, SendInput, SendReview } from './passkey-transfer';
-import type { PreparedBitcoinSend } from './wallet-client';
+import type { PreparedBitcoinSend as PreparedPayment } from './wallet-client';
+
+// The PSBT as BitcoinSend read it on this device: all the review reads, for a payment of a key ring and of a device alike.
+type ReviewedPayment = Pick<PreparedPayment, 'summary'>;
+type PreparedBitcoinSend = Pick<PreparedPayment, 'summary' | 'prepare'>;
 
 // Highest share of the paid amount a payment without a review screen (a DFX sell) may spend as fee.
 export const MAX_FEE_SHARE = 0.1;
@@ -83,16 +87,16 @@ function requestedSats(amount: string): bigint | 'max' {
   return BigInt(amount);
 }
 
-function psbtOutputScripts({ summary }: PreparedBitcoinSend): number[] {
+function psbtOutputScripts({ summary }: ReviewedPayment): number[] {
   return summary.outputs.map((output) => outputScriptLength(output.address));
 }
 
-function psbtVsize(prepared: PreparedBitcoinSend): number {
+function psbtVsize(prepared: ReviewedPayment): number {
   return transactionVsize(prepared.summary.inputs.length, psbtOutputScripts(prepared));
 }
 
 // Fee rate in sat/vB the PSBT pays: its fee over the vsize of the signed transaction.
-function psbtFeeRate(prepared: PreparedBitcoinSend): BigNumber {
+function psbtFeeRate(prepared: ReviewedPayment): BigNumber {
   return new BigNumber(sats(prepared.summary.fee)).div(psbtVsize(prepared));
 }
 
@@ -103,7 +107,7 @@ export const PAYMENT_MISMATCH = 'The prepared payment does not match your reques
 // change address passkeySend() put into the request (sendAddresses() in passkey-bitcoin).
 export type SendRequest = Pick<SendInput, 'destination' | 'amount'> & { changeAddress: string };
 
-type PsbtOutput = PreparedBitcoinSend['summary']['outputs'][number];
+type PsbtOutput = ReviewedPayment['summary']['outputs'][number];
 
 function isBech32(address: string): boolean {
   const text = address.toLowerCase();
@@ -125,7 +129,7 @@ const total = (rows: { amount: bigint }[]): bigint => rows.reduce((sum, row) => 
 // requested amount; for `max` it is the only output. When the customer pays to the own change address
 // (a send to the current receive address), the payment is the first output with the requested amount
 // and the rest is change. Inputs minus fee must equal the outputs, so the fee shown is the one paid.
-function paymentOutputs(prepared: PreparedBitcoinSend, request: SendRequest): { payment: PsbtOutput; change: bigint } {
+function paymentOutputs(prepared: ReviewedPayment, request: SendRequest): { payment: PsbtOutput; change: bigint } {
   const { inputs, outputs, fee } = prepared.summary;
   const requested = requestedSats(request.amount);
   const mismatch = () => new Error(PAYMENT_MISMATCH);
@@ -155,7 +159,7 @@ function paymentOutputs(prepared: PreparedBitcoinSend, request: SendRequest): { 
 // transactionVsize() with 72-byte signatures, rounded to one decimal; shorter signatures make the
 // rate actually paid slightly higher. The rate in wallet-api's prepare response is not used, because
 // nothing ties it to the PSBT.
-export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest): SendReview {
+export function sendReview(prepared: ReviewedPayment, request: SendRequest): SendReview {
   const { payment, change } = paymentOutputs(prepared, request);
   return {
     destination: payment.address as string,

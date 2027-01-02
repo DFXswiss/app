@@ -1,8 +1,9 @@
 // CONTRIBUTING.md, hard rule on events: a send that is open reads nothing of wallet-api only once. A view that gives the
 // send panel the live version of wallet-api's events (`live`, passkey-live.ts) has the fees, the prices of one bitcoin,
 // the value of the typed amount and the display currency follow each version while the form shows. A payment that is
-// prepared is left alone: its review keeps the fees and the currency it was prepared with. Without `live` the panel
-// reads once, as the send of the desk does.
+// prepared is left alone: its review keeps the fees and the currency it was prepared with, unless the view asks for the
+// newest estimates there as well (`estimatesInReview`: the send of the desk and of a device account,
+// passkey-fee-option.test.tsx). Without `live` the panel reads once.
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
@@ -295,7 +296,8 @@ describe('the send panel on a change wallet-api reports', () => {
     await settle();
     expect(loadFees).toHaveBeenCalledTimes(3);
     const review = await toReview();
-    expect(review).toHaveTextContent('24 sat/vB');
+    expect(review).toHaveTextContent('33 sat/vB');
+    expect(review).toHaveTextContent('15 sat/vB');
     expect(review).not.toHaveTextContent('9 sat/vB');
   });
 

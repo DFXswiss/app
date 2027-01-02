@@ -29,8 +29,8 @@ Speed up and Cancel payment open their review as a full page over the transactio
 The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
 `/wallet/block-passkey`, besides the pages of the recommendations, support, DFX Ultra and hardware wallets. Back returns
 to the settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste,
-enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account unfolds in the row
-of the account, together with its check on the device.
+enter or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its
+own.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
@@ -2577,15 +2577,27 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 
 **Hardware wallets** unter **Security** (nur mit dem Schalter `hardwareWallets`) öffnet `/wallet/hardware`. Wähle unter
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
-verbinden, steht dort **Not available in this browser**. Die Zeile eines Kontos klappt seine Adresse auf, mit
-`walletGlassDesign` ganz in Vierergruppen; **Check the address on the device** zeigt sie auf dem verbundenen Gerät zum
-Vergleich, und das Ergebnis steht darunter. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
+verbinden, steht dort **Not available in this browser**. Ein Konto unter **Your hardware wallet accounts** öffnet seine
+Übersicht mit Guthaben und Verlauf. **Receive** zeigt die nächste Empfangsadresse; **Check the address on the device**
+(beim BitBox02 **Check on BitBox02**) zeigt sie auf dem Gerät zum Vergleich. Während das Gerät prüft, und nachdem es eine
+andere Adresse gezeigt hat (**The device shows another address. Do not use this address.**), fehlt der QR-Code, und
+**Copy** und **Share** sind gesperrt, bis eine Prüfung dieselbe Adresse zeigt. Solange ein schon benutztes Konto noch
+gelesen wird, steht dort **This account has no address yet. Try again in a moment.** Die Seite aktualisiert sich von
+selbst, sobald wallet-api etwas Neues meldet, und **Receive** fragt bei jedem Öffnen nach der Adresse. Solange du auf
+eine Antwort wartest, steht dort **Loading…**; scheitert das Laden, steht der Grund da.
+**Send** gibt es für ein BitBox02-Konto, dessen Schlüssel für diese Wallet bestätigt ist: Mit `walletGlassDesign` stehen
+Betrag und Adresse auf einem Formular, und das Gerät zeigt Empfänger, Betrag und Gebühr vor der Signatur. Ändert sich
+die geschätzte Gebühr, während du eine Zahlung prüfst, bleibt die Zahlung, wie sie ist, und ein Satz nennt die neue
+Schätzung; wählst du die Gebühr noch einmal, wird die Zahlung damit neu vorbereitet. **Remove wallet** entfernt nur die Ansicht. **Back** führt von
+der Geräteauswahl zu den Einstellungen, wenn eine Wallet offen ist.
 
-![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-open-chromium-linux.png)
+![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-open-chromium-linux.png)
 
-![Anleitung für Ledger](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-guide-ledger-chromium-linux.png)
+![Anleitung für Ledger](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-guide-ledger-chromium-linux.png)
 
-![Adresse eines Kontos der Hardware-Wallet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-receive-chromium-linux.png)
+![Übersicht eines Kontos der Hardware-Wallet](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-account-chromium-linux.png)
+
+![Adresse eines Kontos der Hardware-Wallet](../screenshots/baseline/passkey-hardware.spec.ts-passkey-hardware-receive-chromium-linux.png)
 
 ### Passkey-Bestätigung einer Lightning-Zahlung
 

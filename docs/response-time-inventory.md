@@ -106,6 +106,36 @@ for example that of `/contact` (488.7 ms).
 `/account` broke the earlier bound of a page too (275.6 ms for a staff member at the seeded volume). Its last load,
 1,862.1 ms, is over the maximum, so it stays a violation with the pages of [response-times.csv](response-times.csv).
 
+#### Values of the device account
+
+Values of `/wallet/hardware` with a BitBox02 as a device account (DFXswiss/app#2665) that broke the earlier bounds and
+hold the maximum of 500 ms, each with its cause. Those of wallet-api are from its `docs/100-ms-rule.md` at `a12b373`
+(DFXswiss/wallet-api#397), measured on 2026-12-30 with 150,000 rows per table, the app in a process of its own on a test
+VM of 1 core, unless a line says otherwise.
+
+- **Page `/wallet/hardware`:** 360.0 ms is the row of [response-times.csv](response-times.csv), one load with the code of
+  the page already there, measured 2026-12-30 by `scripts/response-times/measure.js` on the small page stack in the
+  glass design (tr-b7ae8f6c3dce; 292.1 ms on 2026-12-24). It is the first of seven loads of that run, 77.9 to 411.7 ms
+  (median 342.3). Before the glass design came in, seven loads with and without that pull request, in turns on one
+  machine (tr-a4b1ca137417): 78.2 to 426.2 ms (median 345.6) with it, 61.0 to 126.1 ms (median 62.0) without. The page
+  shows its content after 14 ms with it, after 14 to 17 ms without. Cause: the page follows the live updates of the
+  wallet. The `ready` of the event stream it opens reads `GET /v1/wallet/wallets` once more after a delay of 250 ms
+  (`LIVE_DEBOUNCE_MS` of `passkey-live.ts`), so its last answer is there 315 to 329 ms after the navigation, the first
+  one after 52 to 58 ms (three visits). Why a load now and then stays far below is not traced.
+- **`prepare` with `importId`** (the review of a send): over 100 ms in 7 of 6,140 requests, slowest 130.4 ms; over
+  unconfirmed coins 105.8 to 174 ms with 50 coins x 24 ancestors and 163.7 to 219.9 ms with 1,000 coins x 1, 20 requests
+  each, two at once with 1,000 such coins up to 404.2 ms. Cause: the wait of its COMMIT for the disk in three of the
+  seven, not known for the others; over unconfirmed coins the walk through their ancestors, one coin after the other,
+  under the spend lock. The COMMIT is DFXswiss/wallet-api#250.
+- **`POST /v1/wallet/wallets/:id/device`** (the proof): 152.1 ms once in 1,659 requests, its COMMIT 132 ms, measured
+  2026-12-29. Cause: the COMMIT waits for the flush of the log to the disk (DFXswiss/wallet-api#250).
+- **`GET /v1/wallet/wallets` of an account with 20 `xpub` wallets at the cap of 1,000 requested addresses** (waited for
+  by `/wallet/hardware`): 287.1 to 357.0 ms in 20 requests, 355.8 to 435.0 ms on wallet-api's `develop`; the same
+  wallets below the cap 13.8 to 28.9 ms. Cause: every request derives the missing addresses again and then meets the cap.
+- **`POST …/account` with `importId`** (waited for by an opened account): 940 addresses with 50 outputs each 70.2 to
+  104.1 ms, a bound account of 10,000 addresses with 5 outputs each 131.9 to 184.9 ms; 940 addresses with 1 output each
+  5.8 to 22.1 ms. Cause: the answer names every address and every unspent output of the account.
+
 ### Dated records of the entries that left the violations
 
 The entries of the table above as the known violations recorded them until 2026-12-30, with their figures, causes and
@@ -485,6 +515,31 @@ The Lightning payment of the DFX Web Wallet after a scan (DFXswiss/app#2731):
   Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's Spark service.
   Run that delivers the figure: the same full-stack run outside the CI, once the owner releases the heavy runs; cases 7,
   11, 13, 15 and 16 of `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2731.
+
+The calls of `/wallet/hardware` with a BitBox02 as a device account (DFXswiss/app#2665). The figures at wallet-api are
+those DFXswiss/wallet-api#397 publishes; the slowest ones stand under "Values of the device account" above. The figures
+end to end at front-api are missing, also that of `POST /v1/wallet/bitcoin/:blockchain/submit`, the submit of a payment
+after its signature and its Try again: it is the call of the speed-up below
+([DFX Web Wallet speed-up calls](#passkey-wallet-speed-up-calls)), whose figures at wallet-api hold the maximum, and none
+is published for a payment of a device account alone. Two orders are by rule and cost a round trip each: the
+page asks for the wallet list only after the config has reported `walletManagement` (`docs/own-key-wallets.md`, SWI-2),
+and a send reads the wallet list anew before its prepare, because the signature check takes a change address only where
+that list names it as unused (PKG-8). An opened account asks its account view with the click, and a reload asks the list
+and that view side by side.
+
+Every figure below is missing because only the full-stack harness at a volume like production's delivers it, a heavy run
+the owner holds. `e2e/wallet device account` (`e2e-stack/specs/hardware-account*.spec.ts`) sends the calls; their times
+come from a full-stack run outside the CI at such a volume that records them. The rows say "see above" for this.
+
+| Page or call                                                                                                                                           | Waited for by                                                                      | Why not measured                                                                                  | Run that delivers the figure                                                                                      | Entered by        | Maximum ms |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------- | ---------: |
+| Page `/wallet/hardware` with the accounts of an open wallet                                                                                            | -                                                                                  | the row of `docs/response-times.csv` is of the small page stack, whose wallet has no such account | `node scripts/response-times/measure.js` for the row `/wallet/hardware` on a stack whose wallet has such accounts | DFXswiss/app#2665 |        500 |
+| `GET /v1/wallet/config`, then `GET /v1/wallet/wallets?kind=xpub&blockchain=…`                                                                          | the page `/wallet/hardware`, one after the other where the tab holds no config yet | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
+| `POST /v1/wallet/wallets/:id/device/challenge` (4.7 ms at wallet-api)                                                                                  | the proof of a device account, before the BitBox02 shows it                        | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
+| `POST /v1/wallet/wallets/:id/device` (81.4 ms at wallet-api, the slowest request aside)                                                                | the end of the proof                                                               | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
+| `POST /v1/wallet/bitcoin/:blockchain/prepare` with `importId` (9.1 ms at wallet-api, the slowest requests aside), after a new `GET /v1/wallet/wallets` | "Check the payment" of a send ("Continue to review" in the glass design)           | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
+| `POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin` and `…/cancel` of a payment of a device account                                 | the confirmation, also the second one; the release of a payment that ended         | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
+| `POST /v1/wallet/wallets/:id/delete` (3.4 ms at wallet-api)                                                                                            | "Remove" of an account                                                             | see above                                                                                         | see above                                                                                                         | DFXswiss/app#2665 |        500 |
 
 The calls of `/wallet/ultra` with a 2-of-3 wallet of own keys (DFXswiss/app#2686). The figures at wallet-api are one
 request each of its `docs/response-times.csv` of 2026-12-24; its `submit` is in the known violations above, and

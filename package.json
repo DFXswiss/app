@@ -262,6 +262,7 @@
     "babel-plugin-named-exports-order": "^0.0.2",
     "camelcase": "^6.3.0",
     "dotenv": "^17.2.3",
+    "fake-indexeddb": "^6.2.5",
     "postcss": "^8.4.19",
     "prettier": "^3.9.6",
     "react-app-rewired": "^2.2.1",

@@ -18,6 +18,8 @@
   "failure-evidence.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "feature-switches.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "fiat-balance.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "hardware-account-send.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "hardware-account.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-key.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-wallet.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "kyc-continue-race.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

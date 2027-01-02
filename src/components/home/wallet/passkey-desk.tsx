@@ -3249,6 +3249,8 @@ export default function PasskeyDesk({
         form={page === 'send-address'}
         onFit={setSendFit}
         scrollRef={scrollRef}
+        live={live}
+        estimatesInReview
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
         send={handbookSend ?? sendPayment}
         resubmit={resubmitPayment}

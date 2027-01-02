@@ -84,6 +84,7 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { confirmTransactionWithPasskey } from '../components/home/wallet/passkey-transaction-gate';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -97,6 +98,9 @@ import italian from '../translations/languages/it.json';
 const TXID = 'a'.repeat(64);
 const flags = FeatureFlags as { walletBitcoinCancel: boolean };
 const initial = flags.walletBitcoinCancel;
+
+const refusedBegin = (): Promise<never> =>
+  Promise.reject(Object.assign(new Error('PrepareExpired'), { statusCode: 410, code: 'PrepareExpired' }));
 
 function open(): void {
   setOpenPasskey({
@@ -1124,6 +1128,33 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockSubmit).not.toHaveBeenCalled();
     },
   );
+
+  // wallet-api ended the prepared cancellation meanwhile and says so at the begin of the confirmation. An e-mail session
+  // hands the page wallet-api's own answer, a passkey session the error of its gate.
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      'the passkey gate',
+      () =>
+        confirmTransactionWithPasskey(
+          { featureOn: async () => true, forgetFeature: jest.fn(), confirmTransaction: async () => refusedBegin() },
+          { blockchain: 'Bitcoin', prepareId: 'cancel-prep', txid: 'c'.repeat(64) },
+        ),
+    ],
+    ['the password gate', async () => refusedBegin()],
+  ])('prepares a cancellation that ended before %s again and names the second end', async (_name, gate) => {
+    mockSend.mockImplementationOnce(gate).mockImplementationOnce(gate);
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-cancel-prepared-again')).toHaveTextContent('Nothing was sent.');
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_EXPIRED);
+    expect(screen.queryByText(/Please start it again/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+  });
 
   it('says of a cancellation that changed after its review that nothing was sent and how to start again', () => {
     expect(CANCEL_CHANGED).toBe(
