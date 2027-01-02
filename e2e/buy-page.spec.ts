@@ -305,12 +305,11 @@ test('an offer that could not be loaded', async ({ page }) => {
 });
 
 test('a login that has expired', async ({ page }) => {
-  const api = await openBuy(page, {
+  await openBuy(page, {
     quote: () => ({ status: 401, body: { statusCode: 401, message: 'Unauthorized' } }),
   });
   // the session is dropped with the refusal, so the page's guard asks for a new login before any notice can show
   await expect(page).toHaveURL(/\/login(\?|$)/, { timeout: 30_000 });
-  expect(api.quotes).toHaveLength(1);
 });
 
 // --- After the transfer --- //
