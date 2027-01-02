@@ -593,18 +593,35 @@ export default function PasskeyTxDetail({
   const readStarts = useRef(0);
   const openingAfter = useRef(0);
   const supersededUpTo = useRef(0);
+  // The newest read whose config answer (or its failure) the page took.
+  const configTaken = useRef(0);
+
+  // No read of another session, transaction or attempt counts any more, nor of a page that was left.
+  useEffect(
+    () => () => {
+      supersededUpTo.current = readStarts.current;
+    },
+    [token, keys, id, attempt],
+  );
 
   useEffect(() => {
     const session = getOpenPasskey();
     if (!session) return;
     const liveRun = liveSeen.current !== live;
     liveSeen.current = live;
-    // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
-    let cancelled = false;
+    // A newer read ends the repetitions of this one and its failure, but not its answer: with events that follow each
+    // other faster than a read answers, nothing new would show until they stop.
+    let replaced = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const started = ++readStarts.current;
-    // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
-    const stale = () => cancelled || started <= supersededUpTo.current;
+    // Older than the answer the page shows (also the review's opening answer), or of another session, transaction or
+    // attempt: this read sets nothing.
+    const stale = () => started <= supersededUpTo.current;
+    // The page takes the answer of this read: no older one replaces it.
+    const take = (next: View): void => {
+      supersededUpTo.current = started - 1;
+      setView(next);
+    };
     // A refresh the page asks for itself (refreshView) and a live event read in the background.
     const sameId = viewId.current === id;
     viewId.current = id;
@@ -625,10 +642,11 @@ export default function PasskeyTxDetail({
     (async () => {
       const api = walletApiRef.current;
       // wallet-api's switches bitcoinSpeedUp and openCryptoPay decide what is offered: a failed read of this run switches
-      // both offers off, as without the features. A run that was cancelled meanwhile (a newer one started) leaves them as
+      // both offers off, as without the features. A run that was replaced meanwhile (a newer one started) leaves them as
       // they are. No read changes how a shown answer is read (passkey-speed-up-state.ts).
       const config = await api.getConfig().catch((error: unknown) => {
-        if (!cancelled) {
+        if (!replaced) {
+          configTaken.current = started;
           followWalletConfig(undefined);
           followOpenCryptoPay(false);
         }
@@ -636,13 +654,15 @@ export default function PasskeyTxDetail({
       });
       // The gate of a cancellation or a speed-up from this page follows this answer (passkey-transaction-gate.ts).
       rememberWalletConfig(session.token, config);
-      if (cancelled) return;
+      // Once a newer read has its config answer, that read asks for the transaction.
+      if (stale() || started < configTaken.current) return false;
+      configTaken.current = started;
       followWalletConfig(config);
       followOpenCryptoPay(isWalletFeatureEnabled(config, OPEN_CRYPTO_PAY_FEATURE));
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {
         onUnknownRef.current();
-        return;
+        return true;
       }
       // No transaction of a Bitcoin chain wallet-api does not offer (`networks`): nothing of it is read or shown.
       if (
@@ -650,24 +670,27 @@ export default function PasskeyTxDetail({
         !isWalletNetworkEnabled(config, bitcoinBlockchain(session.bitcoinNetwork)) ||
         !session.keys
       ) {
-        setView({ status: 'missing' });
-        return;
+        take({ status: 'missing' });
+        return true;
       }
       opaqueRef.current = opaque;
       const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
-      if (stale()) return;
-      noteNews(news, accountNews(answer), polled);
-      setView(viewOfAnswer(answer, id, opaque));
+      if (stale()) return false;
+      // A change the safety poll finds while the read of an event is still owed was announced.
+      noteNews(news, accountNews(answer), polled && undelivered.current === undefined);
+      take(viewOfAnswer(answer, id, opaque));
+      return true;
     })()
       // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
-      .then(() => {
-        if (stale()) return;
-        undelivered.current = undefined;
+      .then((answered) => {
+        if (!answered) return;
+        // The newest read alone says that nothing is owed: an older answer may be from before the last event.
+        if (!replaced) undelivered.current = undefined;
         setLoaded({ attempt, read: true });
       })
       .catch((error: unknown) => {
         // A failed read in the background keeps a shown page. A page without a shown transaction reports the failure.
-        if (stale()) return;
+        if (replaced || stale()) return;
         setView((current) =>
           quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
         );
@@ -689,7 +712,7 @@ export default function PasskeyTxDetail({
         }, liveRetryDelay(failures));
       });
     return () => {
-      cancelled = true;
+      replaced = true;
       clearTimeout(retry);
     };
   }, [token, keys, id, attempt, refresh, live]);
@@ -1010,7 +1033,7 @@ export default function PasskeyTxDetail({
           // itself (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction, `listed`
           // closes it. A read of the page that started before the click answers nothing after this one.
           onAccount={(account) => {
-            supersededUpTo.current = openingAfter.current;
+            supersededUpTo.current = Math.max(supersededUpTo.current, openingAfter.current);
             const next = viewOfAnswer(account, id, opaqueRef.current);
             setView(next);
             setLoaded({ attempt, read: true });

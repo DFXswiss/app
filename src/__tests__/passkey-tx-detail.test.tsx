@@ -49,7 +49,7 @@ jest.mock('../components/home/wallet/passkey-open-crypto-pay', () => ({
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { LOST_LIVE_EVENT, publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   forgetTransactionConfirmationState,
@@ -901,6 +901,139 @@ describe('PasskeyTxDetail', () => {
       );
     });
     expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+  });
+
+  describe('while events follow each other faster than a read answers', () => {
+    const confirmed = (confirmations: number) =>
+      answer([{ ...outgoing, confirmed: true, height: 870001, time: TIME, confirmations }])('Bitcoin', {
+        receiveAddresses: [],
+      });
+    // Every call of `mock` from now on waits for the case to answer it.
+    function slow(mock: jest.Mock) {
+      const asked: ReturnType<typeof deferred<unknown>>[] = [];
+      mock.mockImplementation(() => {
+        asked.push(deferred());
+        return asked[asked.length - 1].promise;
+      });
+      return asked;
+    }
+    const event = (polled = false) => act(async () => publishLiveVersion(polled));
+    const give = async (asked: ReturnType<typeof deferred<unknown>>, value: unknown) =>
+      act(async () => asked.resolve(await value));
+
+    it('shows each answer as it comes, the first one too, and never an older one over a newer one', async () => {
+      const asked = slow(mockGetAccount);
+      open();
+      await renderDetail('out1');
+      for (let round = 0; round < 3; round += 1) await event();
+      expect(asked).toHaveLength(4);
+      await give(asked[0], confirmed(1));
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+      await give(asked[2], confirmed(3));
+      expect(fact('Status')).toHaveTextContent('Confirmed (3 confirmations)');
+      await give(asked[1], confirmed(2));
+      expect(fact('Status')).toHaveTextContent('Confirmed (3 confirmations)');
+      await act(async () => asked[3].reject(new Error('offline')));
+      expect(fact('Status')).toHaveTextContent('Confirmed (3 confirmations)');
+    });
+
+    it('says nothing of the failure of a read a newer one replaced', async () => {
+      const asked = slow(mockGetAccount);
+      open();
+      await renderDetail('out1');
+      await event();
+      await act(async () => asked[0].reject(new Error('offline')));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await give(asked[1], confirmed(1));
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+    });
+
+    it('shows the transaction also when the config answers slower than the events come', async () => {
+      open();
+      await renderDetail('out1');
+      const config = await mockGetConfig();
+      const configs = slow(mockGetConfig);
+      mockGetAccount.mockImplementation(() => confirmed(1));
+      for (let round = 0; round < 3; round += 1) await event();
+      await give(configs[1], config);
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+      const reads = mockGetAccount.mock.calls.length;
+      // The older config decides nothing any more, and its read asks for no transaction.
+      await give(configs[0], { ...config, families: { bitcoin: false } });
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+      expect(mockGetAccount).toHaveBeenCalledTimes(reads);
+      await act(async () => configs[2].reject(new Error('offline')));
+      expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+    });
+
+    it('takes no older config once the newest one failed', async () => {
+      open();
+      await renderDetail('out1');
+      const config = await mockGetConfig();
+      const configs = slow(mockGetConfig);
+      await event();
+      await event();
+      const reads = mockGetAccount.mock.calls.length;
+      await act(async () => configs[1].reject(new Error('offline')));
+      await give(configs[0], config);
+      expect(mockGetAccount).toHaveBeenCalledTimes(reads);
+    });
+
+    it('brings no transaction back from before wallet-api switched Bitcoin off', async () => {
+      open();
+      await renderDetail('out1');
+      const asked = slow(mockGetAccount);
+      await event();
+      mockGetConfig.mockResolvedValue({ networks: { Bitcoin: true }, families: { bitcoin: false } });
+      await event();
+      await give(asked[0], confirmed(1));
+      expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+    });
+
+    it('shows no answer that was asked for another transaction', async () => {
+      const asked = slow(mockGetAccount);
+      open();
+      const view = await renderDetail('out1');
+      view.rerender(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
+      await give(asked[0], confirmed(1));
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    });
+
+    it('still repeats the newest read after an older one succeeded', async () => {
+      jest.useFakeTimers();
+      try {
+        const asked = slow(mockGetAccount);
+        open();
+        await renderDetail('out1');
+        await event();
+        await give(asked[0], confirmed(1));
+        await act(async () => asked[1].reject(new Error('offline')));
+        await act(async () => void jest.advanceTimersByTime(1000));
+        expect(asked).toHaveLength(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('logs no lost event when the read of the safety poll brings a change an event announced meanwhile', async () => {
+      const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const lost = () => log.mock.calls.filter(([text]) => text === LOST_LIVE_EVENT).length;
+      try {
+        open();
+        await renderDetail('out1');
+        const asked = slow(mockGetAccount);
+        await event(true);
+        await event();
+        await give(asked[0], confirmed(1));
+        expect(lost()).toBe(0);
+        await give(asked[1], confirmed(1));
+        await event(true);
+        await give(asked[2], confirmed(2));
+        expect(lost()).toBe(1);
+      } finally {
+        log.mockRestore();
+      }
+    });
   });
 
   it('keeps the open transaction when the read of a live event fails', async () => {

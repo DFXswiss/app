@@ -346,6 +346,9 @@ import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   enabledFamilies,
   followPortfolio,
+  newReads,
+  oweRead,
+  type PortfolioReads,
   type SupportPage,
   type WalletKycActions,
   type WalletSupportActions,
@@ -1552,6 +1555,178 @@ describe('PasskeyDesk', () => {
     await act(async () => undefined);
     expect(totalButton().textContent).toBe(total);
     expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
+  });
+
+  describe('while events follow each other faster than a load answers', () => {
+    type Answer = { resolve: (value: unknown) => Promise<void>; reject: (error: unknown) => Promise<void> };
+    // Every call of `mock` from now on waits for the case to answer it.
+    function slow(mock: jest.Mock): Answer[] {
+      const asked: Answer[] = [];
+      mock.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            asked.push({
+              resolve: (value) => act(async () => resolve(value)),
+              reject: (error) => act(async () => reject(error)),
+            });
+          }),
+      );
+      return asked;
+    }
+    const event = () => act(async () => publishLiveVersion());
+    // The account with one incoming payment of `sats`, the row that names the answer.
+    const paid = async (sats: number, patch: Record<string, unknown> = {}) => ({
+      ...(await account(2)({ receiveAddresses: mockReceiveAddresses })),
+      history: [{ txid: `t${sats}`, confirmed: true, time: 1764288000, netAmount: sats, direction: 'incoming' }],
+      ...patch,
+    });
+    const row = (amount: string) => screen.queryByText(new RegExp(`\\+${amount.replace('.', '\\.')} BTC`));
+    const down = () => Object.assign(new Error('down'), { statusCode: 502 });
+
+    beforeEach(() => {
+      FeatureFlags.walletBusinessHistory = false;
+    });
+
+    it('shows each account answer as it comes, and never an older one over a newer one', async () => {
+      open();
+      await renderDesk();
+      const asked = slow(mockGetAccount);
+      for (let round = 0; round < 4; round += 1) await event();
+      expect(asked).toHaveLength(4);
+      await asked[0].resolve(await paid(1000));
+      expect(row('0.00001')).toBeInTheDocument();
+      await asked[2].resolve(await paid(3000));
+      expect(row('0.00003')).toBeInTheDocument();
+      await asked[1].resolve(await paid(2000));
+      expect(row('0.00002')).not.toBeInTheDocument();
+      // A failed newer load keeps what is shown.
+      await asked[3].reject(down());
+      expect(row('0.00003')).toBeInTheDocument();
+    });
+
+    it('shows the account also when the config answers slower than the events come', async () => {
+      open();
+      await renderDesk();
+      const config = await mockGetConfig();
+      const configs = slow(mockGetConfig);
+      mockGetAccount.mockImplementation(() => paid(1000));
+      for (let round = 0; round < 3; round += 1) await event();
+      const accounts = mockGetAccount.mock.calls.length;
+      await configs[1].resolve(config);
+      expect(row('0.00001')).toBeInTheDocument();
+      expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 1);
+      // The older config decides nothing any more, and its load asks for no account.
+      await configs[0].resolve({ ...config, networks: { ...config.networks, BitcoinRegtest: false } });
+      expect(row('0.00001')).toBeInTheDocument();
+      expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 1);
+    });
+
+    it('takes no older config once the newest one failed', async () => {
+      open();
+      await renderDesk();
+      const config = await mockGetConfig();
+      const configs = slow(mockGetConfig);
+      await event();
+      await event();
+      const accounts = mockGetAccount.mock.calls.length;
+      await configs[1].reject(down());
+      await configs[0].resolve(config);
+      expect(mockGetAccount).toHaveBeenCalledTimes(accounts);
+    });
+
+    it('brings no account back from before wallet-api switched Bitcoin off', async () => {
+      open();
+      await renderDesk();
+      const config = await mockGetConfig();
+      const asked = slow(mockGetAccount);
+      await event();
+      mockGetConfig.mockResolvedValueOnce({ ...config, families: { ...config.families, bitcoin: false } });
+      await event();
+      const receive = getOpenPasskey()?.receiveIndex;
+      await asked[0].resolve({ ...(await account(4)({ receiveAddresses: mockReceiveAddresses })) });
+      expect(getOpenPasskey()?.receiveIndex).toBe(receive);
+    });
+
+    it('shows no account answer from before a reload', async () => {
+      open();
+      await renderDesk();
+      const asked = slow(mockGetAccount);
+      await event();
+      await click('Settings');
+      await click('Reload data');
+      expect(asked).toHaveLength(2);
+      await asked[0].resolve(await paid(1000));
+      expect(row('0.00001')).not.toBeInTheDocument();
+      await asked[1].resolve(await paid(2000));
+      expect(row('0.00002')).toBeInTheDocument();
+    });
+
+    it('takes only the newest load once the desk is gone', async () => {
+      open();
+      const view = await renderDesk();
+      const asked = slow(mockGetAccount);
+      await event();
+      await event();
+      view.unmount();
+      await asked[0].resolve(await account(4)({ receiveAddresses: mockReceiveAddresses }));
+      expect(getOpenPasskey()?.receiveIndex).toBe(2);
+      await asked[1].resolve(await account(3)({ receiveAddresses: mockReceiveAddresses }));
+      expect(getOpenPasskey()?.receiveIndex).toBe(3);
+    });
+
+    it('lets only the newest load ask again while wallet-api still syncs', async () => {
+      jest.useFakeTimers();
+      try {
+        open();
+        await renderDesk();
+        const asked = slow(mockGetAccount);
+        await event();
+        await event();
+        await asked[0].resolve(await paid(1000, { complete: false }));
+        expect(row('0.00001')).toBeInTheDocument();
+        await act(async () => void jest.advanceTimersByTime(ACCOUNT_RETRY_MS));
+        expect(asked).toHaveLength(2);
+        await asked[1].resolve(await paid(2000, { complete: false }));
+        await act(async () => void jest.advanceTimersByTime(ACCOUNT_RETRY_MS));
+        expect(asked).toHaveLength(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('still repeats the newest load after an older one succeeded', async () => {
+      jest.useFakeTimers();
+      try {
+        open();
+        await renderDesk();
+        const asked = slow(mockGetAccount);
+        await event();
+        await event();
+        await asked[0].resolve(await paid(1000));
+        await asked[1].reject(down());
+        await act(async () => void jest.advanceTimersByTime(1000));
+        expect(asked).toHaveLength(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('shows each balance chart as it comes, and never an older one over a newer one', async () => {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      const asked = slow(mockGetBalanceHistory);
+      for (let round = 0; round < 3; round += 1) await event();
+      await waitFor(() => expect(asked).toHaveLength(3));
+      const worth = (sats: string) =>
+        balanceHistory('BitcoinRegtest', { addresses: [], currency: 'chf', period: '1w' }, ['10000', sats]);
+      await asked[1].resolve(await worth('30000'));
+      await waitFor(() => expect(totalButton()).toHaveTextContent('24.00 CHF'));
+      await asked[0].resolve(await worth('45000'));
+      expect(totalButton()).toHaveTextContent('24.00 CHF');
+      await asked[2].resolve(await worth('60000'));
+      await waitFor(() => expect(totalButton()).toHaveTextContent('48.00 CHF'));
+    });
   });
 
   // A live event never replaces a foreground load (the first load of a session, a reload): it waits for that load to
@@ -11052,6 +11227,101 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(totalButton()).toHaveTextContent(/2,900.*\.00.*CHF/);
   });
 
+  describe('while events follow each other', () => {
+    // Every portfolio read from now on waits for the case to answer it with a total.
+    function slowPortfolio() {
+      const reads: { total: (value: number) => Promise<void>; refuse: () => Promise<void> }[] = [];
+      mockGetPortfolio.mockImplementation(
+        (currency: string) =>
+          new Promise((resolve, reject) => {
+            reads.push({
+              total: (value) => act(async () => resolve({ ...portfolioAnswer(currency), total: value })),
+              refuse: () => act(async () => reject(apiError(429, 'PortfolioRateLimited'))),
+            });
+          }),
+      );
+      return reads;
+    }
+    const event = (polled = false) => act(async () => publishLiveVersion(polled));
+
+    it('shows the first answer of an opening wallet although an event came meanwhile', async () => {
+      const reads = slowPortfolio();
+      open();
+      await renderDesk();
+      await event();
+      expect(reads).toHaveLength(2);
+      await reads[0].total(700);
+      expect(totalButton()).toHaveTextContent(/700.*\.00.*CHF/);
+    });
+
+    it('shows each answer as it comes, and never an older one over a newer one', async () => {
+      open();
+      await renderDesk();
+      const reads = slowPortfolio();
+      for (let round = 0; round < 4; round += 1) await event();
+      expect(reads).toHaveLength(4);
+      await reads[0].total(101);
+      expect(totalButton()).toHaveTextContent(/101.*\.00.*CHF/);
+      await reads[2].total(103);
+      expect(totalButton()).toHaveTextContent(/103.*\.00.*CHF/);
+      await reads[1].total(102);
+      expect(totalButton()).toHaveTextContent(/103.*\.00.*CHF/);
+      // A failed newer read keeps the answer that came after it started.
+      await reads[3].refuse();
+      expect(totalButton()).toHaveTextContent(/103.*\.00.*CHF/);
+    });
+
+    it('shows no answer from before a reload', async () => {
+      open();
+      await renderDesk();
+      const reads = slowPortfolio();
+      await event();
+      await reloadData();
+      await reads[0].total(101);
+      expect(totalButton()).not.toHaveTextContent(/101/);
+      await reads[1].total(102);
+      expect(totalButton()).toHaveTextContent(/102.*\.00.*CHF/);
+    });
+
+    it('shows no answer of the session before, also when the same wallet opens again', async () => {
+      const reads = slowPortfolio();
+      open();
+      await renderDesk();
+      await act(async () => setOpenPasskey(undefined));
+      await act(async () => void open());
+      await waitFor(() => expect(reads).toHaveLength(2));
+      await reads[0].total(101);
+      expect(totalButton()).not.toHaveTextContent(/101/);
+    });
+
+    it.each([
+      ['repeats a refused read of an event until it succeeds', false, 2],
+      ['does not repeat a refused read of the safety poll, which announced nothing', true, 1],
+    ])('%s', async (_what, polled, reads) => {
+      jest.useFakeTimers();
+      const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        open();
+        await renderDesk();
+        const before = mockGetPortfolio.mock.calls.length;
+        const histories = mockGetPortfolioHistory.mock.calls.length;
+        mockGetPortfolio.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+        mockGetPortfolioHistory.mockRejectedValueOnce(apiError(429, 'PortfolioRateLimited'));
+        mockGetPortfolio.mockImplementation(async (currency: string) => ({ ...portfolioAnswer(currency), total: 900 }));
+        await event(polled);
+        expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+        await act(async () => void jest.advanceTimersByTime(500));
+        await act(async () => void jest.advanceTimersByTime(60_000));
+        expect(mockGetPortfolio).toHaveBeenCalledTimes(before + reads);
+        expect(mockGetPortfolioHistory).toHaveBeenCalledTimes(histories + reads);
+        expect(totalButton()).toHaveTextContent(polled ? /1,200.*\.00.*CHF/ : /900.*\.00.*CHF/);
+      } finally {
+        random.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+  });
+
   it('does not hand a portfolio answer of a closed session to the next one', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockGetPortfolio.mockImplementationOnce(
@@ -14357,41 +14627,151 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 });
 
 describe('followPortfolio', () => {
-  beforeEach(() => setOpenPasskey(undefined));
+  const show = jest.fn();
+  const fail = jest.fn();
+  const cache = jest.fn();
+  let reads: PortfolioReads;
+  // The reads that started, in order; each waits for the case to answer it.
+  let asked: { resolve: (data: string) => void; reject: (error: unknown) => void }[];
+  const load = () => new Promise<string>((resolve, reject) => asked.push({ resolve, reject }));
+  const follow = (key = 'CHF') => followPortfolio(reads, key, 'wallet-token', load, show, fail, cache);
+  const settle = () => act(async () => undefined);
+  const limited = Object.assign(new Error('limited'), { statusCode: 429 });
 
-  it('drops an answer that arrives after its effect ended, but caches it for the open session', async () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    [show, fail, cache].forEach((mock) => mock.mockReset());
+    reads = newReads();
+    asked = [];
     open();
-    const show = jest.fn();
-    const fail = jest.fn();
-    const cache = jest.fn();
-    const stop = followPortfolio(Promise.resolve('answer'), 'wallet-token', show, fail, cache);
-    stop();
-    await act(async () => undefined);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('only caches the answer of a key the desk no longer shows', async () => {
+    follow()();
+    follow('EUR');
+    asked[0].resolve('francs');
+    await settle();
     expect(show).not.toHaveBeenCalled();
-    expect(cache).toHaveBeenCalledWith('answer');
+    expect(cache).toHaveBeenCalledWith('francs');
   });
 
-  it('hands an answer to its effect also without a cache', async () => {
-    open();
-    const show = jest.fn();
-    followPortfolio(Promise.resolve('answer'), 'wallet-token', show, jest.fn());
-    await act(async () => undefined);
-    expect(show).toHaveBeenCalledWith('answer');
+  it('neither shows nor caches an answer once the desk is gone and another session is open', async () => {
+    follow()();
+    open(ring(), { token: 'another' });
+    asked[0].resolve('answer');
+    await settle();
+    expect(show).not.toHaveBeenCalled();
+    expect(cache).not.toHaveBeenCalled();
   });
 
-  it('hands a failure to its effect while it is current', async () => {
-    const fail = jest.fn();
-    const error = new Error('now');
-    followPortfolio(Promise.reject(error), 'wallet-token', jest.fn(), fail);
-    await act(async () => undefined);
-    expect(fail).toHaveBeenCalledWith(error);
+  it('shows the answer of a replaced read, and no answer older than the shown one', async () => {
+    for (let read = 0; read < 3; read += 1) follow()();
+    follow();
+    asked[1].resolve('second');
+    await settle();
+    expect(show.mock.calls).toEqual([['second']]);
+    asked[0].resolve('first');
+    await settle();
+    asked[3].resolve('fourth');
+    await settle();
+    asked[2].resolve('third');
+    await settle();
+    expect(show.mock.calls).toEqual([['second'], ['fourth']]);
+    expect(cache.mock.calls).toEqual([['second'], ['fourth']]);
   });
 
-  it('drops a failure that arrives after its effect ended', async () => {
-    const fail = jest.fn();
-    const stop = followPortfolio(Promise.reject(new Error('late')), 'wallet-token', jest.fn(), fail);
-    stop();
-    await act(async () => undefined);
+  it('reports the failure of the newest read alone', async () => {
+    follow()();
+    follow();
+    asked[0].reject(new Error('late'));
+    await settle();
     expect(fail).not.toHaveBeenCalled();
+    asked[1].reject(limited);
+    await settle();
+    expect(fail.mock.calls).toEqual([[limited]]);
+  });
+
+  it('shows no older answer once wallet-api says that it has the feature off', async () => {
+    follow()();
+    follow();
+    asked[1].reject(Object.assign(new Error('off'), { statusCode: 403, code: 'WalletFeatureDisabled' }));
+    await settle();
+    asked[0].resolve('before');
+    await settle();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('repeats the failed read of a change an event announced, later each time, until it succeeds', async () => {
+    oweRead(reads);
+    follow();
+    for (const [failures, delay] of [500, 1000, 2000].entries()) {
+      asked[failures].reject(limited);
+      await settle();
+      jest.advanceTimersByTime(delay - 1);
+      expect(asked).toHaveLength(failures + 1);
+      jest.advanceTimersByTime(1);
+      expect(asked).toHaveLength(failures + 2);
+    }
+    asked[3].resolve('new');
+    await settle();
+    expect(show.mock.calls).toEqual([['new']]);
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(4);
+    // Nothing is owed any more: a later failure is not repeated.
+    follow();
+    asked[4].reject(limited);
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(5);
+  });
+
+  it('still owes the change after an answer of a read that started before the event', async () => {
+    follow()();
+    oweRead(reads);
+    follow();
+    asked[0].resolve('before');
+    await settle();
+    expect(show).toHaveBeenCalledWith('before');
+    asked[1].reject(limited);
+    await settle();
+    jest.advanceTimersByTime(500);
+    expect(asked).toHaveLength(3);
+  });
+
+  it('does not repeat a read no event asked for, nor one wallet-api refuses for good', async () => {
+    follow()();
+    follow();
+    asked[1].reject(limited);
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(2);
+    oweRead(reads);
+    follow();
+    asked[2].reject(Object.assign(new Error('ended'), { statusCode: 401 }));
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(3);
+    expect(reads.owed).toBeUndefined();
+  });
+
+  it('ends the repetition with a newer read, and sends none while the browser is offline', async () => {
+    oweRead(reads);
+    const stop = follow();
+    asked[0].reject(limited);
+    await settle();
+    stop();
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(1);
+    follow();
+    asked[1].reject(limited);
+    await settle();
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    jest.advanceTimersByTime(60_000);
+    expect(asked).toHaveLength(2);
   });
 });

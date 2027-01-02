@@ -127,22 +127,30 @@ export default function PasskeyBusinessHistory({
   // until the answer is in, a failed load keeps it, and the pages added with «Show more» stay (keepLoadedPages).
   const live = useLiveVersion();
   const liveSeen = useRef(live);
+  // The first pages asked for, and the newest of them whose answer was taken. An answer shows unless a newer one already
+  // does: with events that follow each other faster than a load answers, nothing new would show until they stop.
+  const starts = useRef(0);
+  const taken = useRef(0);
 
   useEffect(() => {
-    const current = ++generation.current;
-    const api = clientRef.current;
-    if (!api) return;
+    generation.current += 1;
+    const started = ++starts.current;
     const background = liveSeen.current !== live;
     liveSeen.current = live;
     const key = `${token}|${attempt}`;
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
+    // Another session, a new attempt or a reload: no answer of a load before it counts any more.
+    if (!background || !reloading) taken.current = started;
+    const api = clientRef.current;
+    if (!api) return;
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
     api
       .getHistory({ limit: HISTORY_PAGE_SIZE })
       .then(checkedPage)
       .then((page) => {
-        if (current !== generation.current) return;
+        if (started < taken.current) return;
+        taken.current = started;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
         setView((shown) =>
@@ -152,9 +160,12 @@ export default function PasskeyBusinessHistory({
         );
       })
       .catch((error: unknown) => {
-        if (current !== generation.current) return;
+        // Only the newest load reports a failure.
+        if (started !== starts.current) return;
         generation.current += 1;
         const status = businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error';
+        // Switched off is an answer too: no older one brings the list back.
+        if (status === 'unavailable') taken.current = started;
         setView((shown) => (background && status === 'error' && shown.status === 'loaded' ? shown : { status }));
       });
   }, [token, available, attempt, reload, live]);
