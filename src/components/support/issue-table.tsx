@@ -1,4 +1,5 @@
 import { useState, type JSX } from 'react';
+import { VipStar } from 'src/components/support/vip-star';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
 import { formatDateTime, formatDateTimeShort, statusBadge } from 'src/util/compliance-helpers';
@@ -143,6 +144,7 @@ function IssueRow({
         )}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white max-w-[280px] truncate">
+        <VipStar isVipCustomer={issue.isVipCustomer} />
         {issue.name}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white">

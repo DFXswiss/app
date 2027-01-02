@@ -42,7 +42,7 @@ import { join } from 'path';
 // `gitHead` 1db70e23): the portfolio by asset (`WalletPortfolioHolding`, the optional `WalletPortfolio.holdings`), the
 // asset of a registry entry (`WalletRegistryAsset.asset`) and the portfolio source `spark`. They differ from core
 // 2.0.0-beta.18 and react 2.0.0-beta.21 before them, built from the base of that pull request (`gitHead` e1110ee7),
-// only in these type declarations. The releases between the earlier pins and these add calls and types for wallets of
+// only in these type declarations. The releases between the earlier pins and these added calls and types for wallets of
 // own keys and BitBox02 accounts (the key proof that binds an xpub wallet or a key set to the account,
 // `getWalletDeviceChallenge`, `bindWalletDevice`, `getUltraDescriptorChallenge`, `deleteUltraDescriptor`, a prepare
 // request of a device), the next receive address of a wallet (`WalletReceive`) and a long poll of a Spark send that an

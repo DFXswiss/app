@@ -241,7 +241,9 @@ test('a time is a positive number of minutes with one decimal, and has its numbe
   assert.deepEqual(times({ checks: 1, n: null, unknown: 'the number of runs' }), []);
   for (const n of [undefined, null, 0, 1.5]) has(times({ checks: 1, n }), 'a time needs its number of runs');
   has(times({ checks: 1, unknown: 'the number of runs' }), 'a time needs its number of runs');
-  has(times({ checks: 1, n: null, unknown: '' }), 'a time needs its number of runs');
+  for (const unknown of ['', '   ', true]) {
+    has(times({ checks: 1, n: null, unknown }), 'a time needs its number of runs');
+  }
 });
 
 test('brackets belong to deployment jobs alone, and a deployment job checks nothing', () => {

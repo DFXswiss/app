@@ -546,8 +546,15 @@ the default project, so every run of the suite runs it; alone:
 address or an LNURL-pay, of the LNURL lookup instead (12 only for a wallet package without `cancelSend`; it is skipped, as the app
 pins one that has it; what each case proves in which position is in the reality declaration);
 case 7 (a Lightning address and an LNURL-pay) runs in both positions of the lookup, case 8 (a DFX payment link) in both
-positions of `openCryptoPay`, case 18 (**Reload data**) in both positions of `sparkRefresh`. What it leaves out is in
-the reality declaration of `docs/test-architecture.md`.
+positions of `openCryptoPay`, case 18 (**Reload data**) in both positions of `sparkRefresh`. Cases 19
+and 20 (**Show more**) skip for the spark family only; they open the look without glass and abort the load of the merged
+history, and case 20 follows `passwordWallet` and `emailPasswordLogin`. What the spec leaves out is in the reality
+declaration of `docs/test-architecture.md`.
+
+`specs/passkey-swap.spec.ts` checks the swap through DFX on the same pair, in the position wallet-api's features
+`dfxSwap` and `assetList` have: no entry, no page and no order in both, because the wallet pays a swap only from Bitcoin
+and the harness names no pair paid from Bitcoin. Alone: `npm run e2e:stack -- specs/passkey-swap.spec.ts`. While the
+swap is on, the case may wait up to five and a half minutes for wallet-api's first read of the asset list.
 
 ### OpenCryptoPay in the DFX Web Wallet
 
