@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+// The design rules read the inventory, and the light checks run their tests and the check itself with this file.
+import './design-rules.test.mjs';
 import { LIST, findProblems, main, readRows, screensOfRouter } from './page-inventory.mjs';
 
 const HEAD =

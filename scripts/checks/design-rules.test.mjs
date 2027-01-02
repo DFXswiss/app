@@ -4,9 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { REPO_ROOT } from '../design/generate.mjs';
 import {
   LIST,
   RULES,
+  argsOfWorkflow,
   growth,
   importsOf,
   main,
@@ -319,8 +321,45 @@ function repository(t, changes = {}) {
     git('add', '.');
     git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'state');
   };
-  return { run, write, git, commit };
+  return { root, run, write, git, commit };
 }
+
+// This is the check itself in the light checks: its findings are the message of the failure.
+test('the repository holds the design rules', () => {
+  const output = [];
+  const options = { log: (line) => output.push(line), error: (line) => output.push(line) };
+  assert.equal(main(argsOfWorkflow(REPO_ROOT, process.env), options), 0, output.join('\n'));
+});
+
+test('compares with the commit the branch forked from, where the run of the workflow has a base', (t) => {
+  const { root, run, write, git, commit } = repository(t);
+  git('init', '-q');
+  commit();
+  const fork = git('rev-parse', 'HEAD').toString().trim();
+  git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  write({ [LIST]: JSON.stringify({ open: [B, A] }), [INVENTORY]: inventory({ '/a': 'open', '/b': 'open' }) });
+  commit();
+
+  const GITHUB_EVENT_PATH = join(root, 'event.json');
+  const dispatched = (event) => {
+    writeFileSync(GITHUB_EVENT_PATH, JSON.stringify(event));
+    return argsOfWorkflow(root, { GITHUB_BASE_REF: '', GITHUB_EVENT_PATH });
+  };
+  assert.deepEqual(argsOfWorkflow(root, { GITHUB_BASE_REF: 'develop' }), ['--base-ref', fork]);
+  assert.deepEqual(dispatched({ inputs: { base: 'develop' } }), ['--base-ref', fork]);
+  assert.deepEqual(dispatched({ ref: 'refs/heads/develop' }), []);
+  assert.deepEqual(argsOfWorkflow(root, {}), []);
+  assert.throws(() => argsOfWorkflow(root, { GITHUB_BASE_REF: 'not-fetched' }), /Command failed: git merge-base/);
+
+  assert.equal(run().code, 0);
+  assert.deepEqual(run(...argsOfWorkflow(root, { GITHUB_BASE_REF: 'develop' })), {
+    code: 1,
+    output: [
+      `${A}: added to ${LIST}, which only shrinks; build it from DESIGN.md`,
+      `/a: was migrated, and ${INVENTORY} takes it back`,
+    ],
+  });
+});
 const HOLDS = 'design rules: 3 files of 1 migrated pages and the shared components hold';
 
 test('passes on a migrated page and does not read an open one', (t) => {

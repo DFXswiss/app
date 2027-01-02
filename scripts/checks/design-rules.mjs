@@ -12,6 +12,9 @@
  * The list only shrinks. A file leaves it with its migration; what is not in it, as a new file, is checked as soon as a
  * migrated page uses it. With --base-ref the list is compared with that commit: an entry more is red, and so is a page
  * that was migrated there and is not any more. An open page whose screen is not in the list is red without a base.
+ *
+ * In the light checks a test of design-rules.test.mjs runs the check on the repository, with the arguments of
+ * argsOfWorkflow; page-inventory.test.mjs loads that file.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -274,10 +277,25 @@ const parseList = (text) => {
   return open;
 };
 
+const gitIn =
+  (root) =>
+  (...args) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe', maxBuffer: 1 << 26 });
+
+/**
+ * The arguments for a run of the workflow: the commit the branch forked from, where the run has a base branch. That is
+ * the one of a pull request, or the input `base` of the gate's dispatch, which only the event file names. The authority
+ * check before it in the job has fetched the branch. A push and a run outside the workflow have no base.
+ */
+export function argsOfWorkflow(root, { GITHUB_BASE_REF, GITHUB_EVENT_PATH }) {
+  const event = GITHUB_EVENT_PATH ? JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')) : {};
+  const base = GITHUB_BASE_REF || event.inputs?.base;
+  return base ? ['--base-ref', gitIn(root)('merge-base', 'HEAD', `refs/remotes/origin/${base}`).trim()] : [];
+}
+
 /** The list and the inventory of a commit; undefined while it has no list yet. */
 export function readBase(root, ref) {
-  const git = (...args) =>
-    execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe', maxBuffer: 1 << 26 });
+  const git = gitIn(root);
   git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
   if (!git('ls-tree', '--name-only', ref, LIST)) return undefined;
   return { list: parseList(git('show', `${ref}:${LIST}`)), rows: readRows(git('show', `${ref}:${INVENTORY}`)) };

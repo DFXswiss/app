@@ -221,18 +221,14 @@ test('the light checks run the design checks', () => {
     'node scripts/design/generate.mjs --check\n',
     'node scripts/checks/design-md.mjs\n',
     'node scripts/checks/page-inventory.mjs\n',
-    'node scripts/checks/design-rules.mjs\n',
-    'node scripts/checks/design-rules.mjs --base-ref "$fork_point"\n',
   ]) {
     assert.ok(step.includes(part), part);
   }
-  for (const script of [
-    'scripts/design/generate',
-    'scripts/checks/design-md',
-    'scripts/checks/page-inventory',
-    'scripts/checks/design-rules',
-  ]) {
+  for (const script of ['scripts/design/generate', 'scripts/checks/design-md', 'scripts/checks/page-inventory']) {
     assert.ok(step.includes(`--test-coverage-include='${script}.mjs'`), script);
     assert.ok(step.includes(` ${script}.test.mjs`), script);
   }
+  // The design rules have no command of their own in the step: a test of the inventory's run checks the repository.
+  const inventoryTest = readFileSync(join(REPO_ROOT, 'scripts/checks/page-inventory.test.mjs'), 'utf8');
+  assert.match(inventoryTest, /^import '\.\/design-rules\.test\.mjs';$/m);
 });
