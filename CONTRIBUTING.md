@@ -2538,10 +2538,11 @@ app shows the balances and values as wallet-api answers them by asset; it never 
 [Where the logic lives](#where-the-logic-lives)). The network is shown where the user acts or checks: in Send, in
 Receive, in the details of an asset and in a transaction. Where wallet-api answers no balance by asset and the balance of
 an account would be one part of its asset alone (the Bitcoin account with Lightning on), the overview says "Assets not
-available" and shows no balance of that account in its place. With Lightning off the Bitcoin
-account is the whole of its asset, and the home without the asset list keeps its amount and the balance chart
-(`walletAssetList` above). A network that needs a word on the overview (Lightning or a test network that is not
-reachable) has a notice without an amount. The full rule is in the
+available" and shows no balance of that account in its place. With Lightning off the Bitcoin account on Bitcoin mainnet
+is the whole of its asset, and the home without the asset list keeps its amount and the balance chart (the bullet on the
+pre-computed portfolio above, which follows wallet-api's `portfolioHistory` and `assetList`). A network that needs a word
+on the overview (Lightning or a test network that is not reachable) has a notice without an amount. The full rule is in
+the
 [README.md](https://github.com/DFXswiss/wallet-api/blob/develop/README.md#balances-by-asset-never-by-blockchain) of
 DFXswiss/wallet-api, part "Portfolio", "Balances by asset, never by blockchain".
 
