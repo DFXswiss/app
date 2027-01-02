@@ -217,8 +217,10 @@ describe('boot recovery of the app shell', () => {
       boot();
 
       fail(script(MAIN_SCRIPT));
+      await pass(DELAYS[0]);
       await pass(60000);
 
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(reload).not.toHaveBeenCalled();
       expect(stored()).toBe(before);
 
