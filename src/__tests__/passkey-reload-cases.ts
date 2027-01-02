@@ -4224,6 +4224,22 @@ export function onOpenCases(kind: 'password' | 'PRF'): void {
         expect([marker(), active()]).toEqual([null, null]);
       });
 
+      it('with the switch off, a keep without a reload secret clears the time when its session is locked meanwhile', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        const before = signedIn('before', 'PRF');
+        refuseSecretOf(before);
+        const removal = holdDelete(ENTRY);
+        const kept = keepOpenPasskey(before);
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const locked = forgetOpenPasskey(before.token);
+        removal.release();
+        await kept;
+        await locked;
+        expect([marker(), active()]).toEqual([null, null]);
+        expect(mockLogout.mock.calls).toEqual([[before.token]]);
+      });
+
       // The other tab signed in meanwhile and was locked before it wrote its entry: the earlier entry got its marker back,
       // and its own time of activity where that tab knew it (forget). That is no later sign-in.
       function earlierGetsItsMarkerBack(end: number, time?: string): void {
