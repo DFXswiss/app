@@ -145,6 +145,7 @@ import {
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
 import { isWalletArea, isWalletNewPath, isWalletRootPath, WALLET_ROOT } from './passkey-wallet-routes';
+import PasskeyAssetDetails from './passkey-asset-details';
 import { walletTxPath } from './passkey-bitcoin';
 
 type EmailEntry = 'email-login' | 'email-create';
@@ -370,7 +371,7 @@ export default function ConnectPasskey(
   const { translate } = useSettingsContext();
   const glass = useContext(GlassDesignContext);
   const { navigate } = useNavigation();
-  const { txid } = useParams();
+  const { txid, asset } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
   // /login/passkey, the passkey sign-in to the DFX account (home.screen.tsx hands down where that login leads): the
@@ -1618,6 +1619,31 @@ export default function ConnectPasskey(
             />
           )}
         </PasskeyMainnetOnly>
+      </StyledVerticalStack>
+    );
+  }
+
+  // /wallet/asset/:asset, opened like a transaction page. The asset list shows on Mainnet only, and so does this page:
+  // it is the gate's child, but starts its reads beside those of the gate. Keyed by the session and the asset.
+  if (open && asset) {
+    return (
+      <StyledVerticalStack gap={2} center full>
+        <PasskeyAssetDetails
+          key={`${open.token}:${asset}`}
+          asset={asset}
+          token={open.token}
+          onBack={() => navigate(WALLET_ROOT)}
+          gate={(page) => (
+            <PasskeyMainnetOnly
+              token={open.token}
+              network={open.bitcoinNetwork}
+              read={() => createWalletClient().walletSettings(open)}
+              onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+            >
+              {page}
+            </PasskeyMainnetOnly>
+          )}
+        />
       </StyledVerticalStack>
     );
   }

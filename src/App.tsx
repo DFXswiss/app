@@ -333,6 +333,11 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // Price, chart and position of one asset of the passkey wallet, on the same screen for the same reason.
+        path: 'wallet/asset/:asset',
+        element: <HomeScreen />,
+      },
+      {
         // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),

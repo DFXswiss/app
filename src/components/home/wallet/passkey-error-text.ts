@@ -765,7 +765,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   EvmNetworkUnknown: null,
   AddressNotRegistered: null,
   AssetUnsupported: null,
-  // The price of one asset: it has no price source.
+  // The price, chart and position of one asset: it has no price source. The page of an asset (passkey-asset-details.tsx)
+  // reads AssetNotFound, which stands above, itself and shows its own sentence.
   AssetWithoutPrice: null,
 };
 

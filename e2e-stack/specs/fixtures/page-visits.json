@@ -644,6 +644,10 @@
     "as": "wallet",
     "text": "Chain transactions"
   },
+  "/wallet/asset/{asset}": {
+    "as": "wallet",
+    "text": "Your position"
+  },
   "/wallet/support": {
     "as": "wallet",
     "text": "Generic issue"
