@@ -199,7 +199,7 @@ test('the wallet type of the passkey sign-in is read from the DFX API, and an an
   await expect(ask(503, '{}')).rejects.toThrow('GET /v1/auth/signMessage of the DFX API: HTTP 503');
 });
 
-test('whether the DFX API takes the statement of wallet-api is read from it, and only a literal true counts', async () => {
+test('whether the DFX API takes the confirmation of wallet-api is read from it, and only a literal true counts', async () => {
   const ask = (status: number, body: string) =>
     withServer({ 'GET /v1/auth/signMessage?address=bc1qtest': [status, body] }, async (base) => {
       process.env.E2E_API_URL = `${base}/`;

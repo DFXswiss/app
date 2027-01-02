@@ -3023,11 +3023,11 @@ test.describe('Passkey wallet through an invitation link', () => {
       wallet?: unknown;
       walletType?: unknown;
       inviteKey?: unknown;
-      walletProof?: unknown;
+      walletSignature?: unknown;
     };
     expect(body.wallet).toBe(walletName);
-    // wallet-api's statement goes only with a sign-in that names the web wallet itself
-    expect(body.walletProof).toBeUndefined();
+    // wallet-api's confirmation goes only with a sign-in that names the web wallet itself
+    expect(body.walletSignature).toBeUndefined();
     // the invitation names the wallet; the wallet type says that the user came with the web wallet where the API takes it
     expect(body.walletType).toBe(await followWebWalletType(body.address));
     expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
@@ -3566,13 +3566,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // (expectBuyOpen), and the case ends there.
     const ownPages = switchOn('walletTradePages');
     const device = await installPrfAuthenticator(page);
-    const signIns: { address: string; wallet?: unknown; walletType?: unknown; walletProof?: unknown }[] = [];
-    const proofRequests: Request[] = [];
+    const signIns: { address: string; wallet?: unknown; walletType?: unknown }[] = [];
     page.on('request', (request) => {
-      if (request.method() !== 'POST') return;
-      const { pathname } = new URL(request.url());
-      if (pathname === '/v1/auth') signIns.push(request.postDataJSON() as (typeof signIns)[number]);
-      if (pathname === '/v1/wallet/dfx-proof') proofRequests.push(request);
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push(request.postDataJSON() as { address: string; wallet?: unknown; walletType?: unknown });
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
@@ -3590,13 +3587,6 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(signIns[0].address).toBe(address);
     expect(signIns[0].wallet).toBe(walletType && 'WebWallet');
     expect(signIns[0].walletType).toBe(walletType);
-    // Where the DFX API takes wallet-api's statement about the address, the wallet asks for it once and sends what
-    // wallet-api answered; a wallet-api that gives none leaves the sign-in without it. Else nothing is asked or sent.
-    const asksProof = (await followWebWalletProof(address)) && walletType !== undefined;
-    expect(proofRequests.map((request) => request.postDataJSON() as unknown)).toEqual(asksProof ? [{ address }] : []);
-    const proofAnswer = asksProof ? await proofRequests[0].response() : null;
-    const proof = proofAnswer?.ok() ? ((await proofAnswer.json()) as { proof?: unknown }).proof : undefined;
-    expect(signIns[0].walletProof).toBe(proof);
     const [webWallet] = await queryRows<{ name: string }>(`SELECT name FROM wallet WHERE name = 'WebWallet'`);
     const signedIn = await waitForRow<{ userDataId: number; walletType: string | null; wallet: string | null }>(
       `SELECT u."userDataId" AS "userDataId", u."walletType" AS "walletType", w.name AS wallet
@@ -3997,9 +3987,15 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const signIns: string[] = [];
     const signInBearers: boolean[] = [];
     const signInAnswers: { address: string; status: number }[] = [];
+    const walletSignatures: unknown[] = [];
+    const confirmations: Request[] = [];
     page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/wallet/dfx-proof')
+        confirmations.push(request);
       if (!isSignIn(request)) return;
-      signIns.push((request.postDataJSON() as { address: string }).address);
+      const body = request.postDataJSON() as { address: string; walletSignature?: unknown };
+      signIns.push(body.address);
+      walletSignatures.push(body.walletSignature);
       // The SDK sends Authorization on every call, empty without a token.
       signInBearers.push((request.headers()['authorization'] ?? '').startsWith('Bearer '));
     });
@@ -4073,6 +4069,15 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       ]);
     expect(signIns).toEqual([address, address]);
     expect(signInBearers, 'neither sign-in carried a bearer').toEqual([false, false]);
+    // Where the DFX API takes wallet-api's confirmation of the address, the sign-in that replaces the session asks for it
+    // once and sends what wallet-api answered; without an answer it goes without it. The first one, the SDK's, never asks.
+    const confirms = (await followWebWalletProof(address)) && (await followWebWalletType(address)) !== undefined;
+    expect(confirmations.map((request) => request.postDataJSON() as unknown)).toEqual(confirms ? [{ address }] : []);
+    const confirmation = confirms ? await confirmations[0].response() : null;
+    const confirmed = confirmation?.ok()
+      ? ((await confirmation.json()) as { signature?: unknown }).signature
+      : undefined;
+    expect(walletSignatures).toEqual([undefined, confirmed]);
     const sell = walletPage(page, 'Sell');
     if (ownSale) {
       // The account row offers the wallet account's IBAN; its menu at the row lists only that account's.

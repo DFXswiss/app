@@ -344,10 +344,10 @@ export function requestSparkRefresh(token: string): Promise<unknown> {
   return walletHttp().request<unknown>({ url: 'wallet/spark/refresh', method: 'POST', token });
 }
 
-// wallet-api's statement that `address` belongs to the account of the wallet session, which the wallet's DFX sign-in hands
-// to the DFX API (passkey-login-proof.ts). @dfx.swiss/core has no WalletApi method for it, so it goes through the same
-// DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
-//   POST wallet/dfx-proof { address } -> { proof, expiresAt }   the statement lives 120 seconds
+// wallet-api's confirmation that `address` belongs to the account of the wallet session, which the wallet's DFX sign-in
+// hands to the DFX API (passkey-login-proof.ts). @dfx.swiss/core has no WalletApi method for it, so it goes through the
+// same DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
+//   POST wallet/dfx-proof { address } -> { signature }   hex with 0x
 export function requestLoginProof(token: string, address: string, signal: AbortSignal): Promise<unknown> {
   return walletHttp().request<unknown>({ url: 'wallet/dfx-proof', method: 'POST', data: { address }, token, signal });
 }

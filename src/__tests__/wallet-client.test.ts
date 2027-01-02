@@ -1889,8 +1889,8 @@ describe('createWalletClient', () => {
     expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 
-  it("asks wallet-api for the statement about the address of the DFX sign-in with the session's token", async () => {
-    const answer = { proof: 'statement', expiresAt: '2027-01-02T12:02:00.000Z' };
+  it("asks wallet-api to confirm the address of the DFX sign-in with the session's token", async () => {
+    const answer = { signature: '0x1af9' };
     const { signal } = new AbortController();
     mockHttpRequest.mockResolvedValueOnce(answer);
     await expect(requestLoginProof('kept-token', 'bc1q-login', signal)).resolves.toBe(answer);

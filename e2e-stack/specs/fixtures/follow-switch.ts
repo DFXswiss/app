@@ -103,7 +103,7 @@ export async function followWebWalletType(address: string): Promise<'WebWallet' 
 }
 
 /**
- * Whether the DFX API takes wallet-api's statement about the address with the sign-in of the passkey wallet:
+ * Whether the DFX API takes wallet-api's confirmation of the address with the sign-in of the passkey wallet:
  * `webWalletProof` of GET /v1/auth/signMessage, read as the app reads it (src/util/wallet-type-capability.util.ts: only a
  * literal true counts, an API without the field is off). Recorded as `api:webWalletProof=on|off`.
  */

@@ -132,7 +132,7 @@ jest.mock('../components/url-login-gate', () => ({
   UrlLoginGate: ({ children }: { children?: unknown }) => children,
 }));
 
-// wallet-api's statement about the address; the wait for it has its own tests (passkey-login-proof.test.ts).
+// wallet-api's confirmation of the address; the wait for it has its own tests (passkey-login-proof.test.ts).
 const mockRequestLoginProof = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   requestLoginProof: (...args: unknown[]) => mockRequestLoginProof(...args),
@@ -1480,50 +1480,69 @@ describe('WalletContextProvider public API', () => {
       });
     });
 
-    describe("wallet-api's statement about the address", () => {
-      const PROOF = 'statement-of-wallet-api';
+    describe("wallet-api's confirmation of the address", () => {
+      const SIGNATURE = '0x1af9c3';
       const SIGNAL = { message: 'sign this', walletTypes: ['WebWallet'], webWalletProof: true };
       // the last argument of the app's own sign-in call
-      const sentProof = () => mockAuthenticateWithChallenge.mock.calls[0]?.[13];
+      const sentSignature = () => mockAuthenticateWithChallenge.mock.calls[0]?.[13];
 
       beforeEach(() => {
         setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'regtest' });
         mockGetSignInfo.mockResolvedValue(SIGNAL);
-        mockRequestLoginProof.mockResolvedValue({ proof: PROOF, expiresAt: '2027-01-02T12:02:00.000Z' });
+        mockRequestLoginProof.mockResolvedValue({ signature: SIGNATURE });
       });
 
       afterEach(() => setOpenPasskey(undefined));
 
-      it.each([
-        ['with the session', passkey, undefined, undefined],
-        ['without the session', passkeyWithoutSession, true, undefined],
-        ['into a chosen account', passkeyAddTo, false, expect.objectContaining({ accountId: 7 })],
-      ])('goes with the sign-in of the passkey wallet %s', async (_name, login, withoutSession, addTo) => {
-        await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+      it('goes with the sign-in of the passkey wallet without the session', async () => {
+        await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
 
         expect(mockRequestLoginProof.mock.calls).toEqual([['wallet-token', 'bc1q-login', expect.any(AbortSignal)]]);
-        expect(mockAuthenticate).not.toHaveBeenCalled();
         const [address, signature] = mockAuthenticateWithChallenge.mock.calls[0];
         expect([address, signature]).toEqual(['bc1q-login', 'signature']);
-        expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([withoutSession, addTo, PROOF]);
+        expect(mockAuthenticateWithChallenge.mock.calls[0].slice(11)).toEqual([true, undefined, SIGNATURE]);
         expect(mockUpdateSession).toHaveBeenCalledWith('challenge-session');
+      });
+
+      // The SDK builds these requests and has no field for it.
+      it.each([
+        ['with the session', passkey, 1],
+        ['into a chosen account', passkeyAddTo, 0],
+      ])('is not asked for with the sign-in %s', async (_name, login, sdkSignIns) => {
+        await expect(sent(login)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+
+        expect(mockRequestLoginProof).not.toHaveBeenCalled();
+        expect(mockAuthenticate).toHaveBeenCalledTimes(sdkSignIns);
+        expect(sentSignature()).toBeUndefined();
       });
 
       it('is asked for before the signature and kept nowhere', async () => {
         const signature = jest.fn().mockResolvedValue('signature');
         mockRequestLoginProof.mockImplementation(async () => {
           expect(signature).not.toHaveBeenCalled();
-          return { proof: PROOF };
+          return { signature: SIGNATURE };
         });
-        await sent((login) => login(WalletType.PASSKEY, 'bc1q-login', Blockchain.BITCOIN, signature));
+        await sent((login) =>
+          login(
+            WalletType.PASSKEY,
+            'bc1q-login',
+            Blockchain.BITCOIN,
+            signature,
+            undefined,
+            undefined,
+            true,
+            undefined,
+            true,
+          ),
+        );
 
-        expect(sentProof()).toBe(PROOF);
-        expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(PROOF);
-        expect(JSON.stringify(mockStoredWalletSet.mock.calls)).not.toContain(PROOF);
+        expect(sentSignature()).toBe(SIGNATURE);
+        expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(SIGNATURE);
+        expect(JSON.stringify(mockStoredWalletSet.mock.calls)).not.toContain(SIGNATURE);
 
         // the next sign-in asks anew
         mockAuthenticateWithChallenge.mockClear();
-        await sent(passkey);
+        await sent(passkeyWithoutSession);
         expect(mockRequestLoginProof).toHaveBeenCalledTimes(2);
       });
 
@@ -1535,11 +1554,10 @@ describe('WalletContextProvider public API', () => {
         ['an API that does not name the wallet type', { walletTypes: ['MetaMask'] }],
       ])('is not asked for with %s', async (_name, change) => {
         mockGetSignInfo.mockResolvedValue({ ...SIGNAL, ...change });
-        await sent(passkey);
+        await sent(passkeyWithoutSession);
 
         expect(mockRequestLoginProof).not.toHaveBeenCalled();
-        // the SDK's sign-in, as before
-        expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+        expect(sentSignature()).toBeUndefined();
       });
 
       it.each([
@@ -1547,18 +1565,20 @@ describe('WalletContextProvider public API', () => {
         ['an invitation link', { invite: 'Partner' }],
       ])('is not asked for with %s', async (_name, params) => {
         mockAppParams = params;
-        await sent(passkey);
+        await sent(passkeyWithoutSession);
 
         expect(mockRequestLoginProof).not.toHaveBeenCalled();
-        expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+        expect(sentSignature()).toBeUndefined();
       });
 
       it.each([WalletType.LEDGER_BTC, WalletType.DFX_TARO, WalletType.MAIL])(
         'is not asked for with a sign-in of %s',
         async (type) => {
-          await sent((login) => login(type, 'address', Blockchain.BITCOIN, sign()));
+          await sent((login) =>
+            login(type, 'address', Blockchain.BITCOIN, sign(), undefined, undefined, true, undefined, true),
+          );
           expect(mockRequestLoginProof).not.toHaveBeenCalled();
-          expect(mockAuthenticate).toHaveBeenCalledTimes(1);
+          expect(sentSignature()).toBeUndefined();
         },
       );
 
@@ -1569,21 +1589,21 @@ describe('WalletContextProvider public API', () => {
           return 'invite-key';
         });
 
-        await expect(sent(passkey)).resolves.toEqual({ wallet: 'Partner', walletType: 'WebWallet' });
+        await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'Partner', walletType: 'WebWallet' });
         expect(mockRequestLoginProof).toHaveBeenCalledTimes(1);
-        expect(sentProof()).toBeUndefined();
+        expect(sentSignature()).toBeUndefined();
       });
 
       it.each([
         ['wallet-api refuses it', () => mockRequestLoginProof.mockRejectedValue({ statusCode: 404 })],
-        ['wallet-api answers none', () => mockRequestLoginProof.mockResolvedValue({ expiresAt: 'later' })],
+        ['wallet-api answers none', () => mockRequestLoginProof.mockResolvedValue({})],
         ['no wallet session is open', () => setOpenPasskey(undefined)],
       ])('leaves the sign-in as it was when %s', async (_name, arrange) => {
         arrange();
 
-        await expect(sent(passkey)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
-        expect(mockAuthenticate).toHaveBeenCalledTimes(1);
-        expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+        await expect(sent(passkeyWithoutSession)).resolves.toEqual({ wallet: 'WebWallet', walletType: 'WebWallet' });
+        // the arguments end with `withoutSession`, as without the signal
+        expect(mockAuthenticateWithChallenge.mock.calls[0]).toHaveLength(12);
       });
     });
   });

@@ -17,10 +17,10 @@ describe('loginProof', () => {
     setOpenPasskey(undefined);
   });
 
-  it('is the statement wallet-api answers for the address, asked with the open wallet session', async () => {
-    mockRequestLoginProof.mockResolvedValue({ proof: 'statement', expiresAt: '2027-01-02T12:02:00.000Z' });
+  it('is the signature wallet-api answers for the address, asked with the open wallet session', async () => {
+    mockRequestLoginProof.mockResolvedValue({ signature: '0x1aF9' });
 
-    await expect(loginProof('bc1q-login')).resolves.toBe('statement');
+    await expect(loginProof('bc1q-login')).resolves.toBe('0x1aF9');
     expect(mockRequestLoginProof.mock.calls).toEqual([['wallet-token', 'bc1q-login', expect.any(AbortSignal)]]);
     expect(mockRequestLoginProof.mock.calls[0][2].aborted).toBe(false);
   });
@@ -35,9 +35,11 @@ describe('loginProof', () => {
   it.each([
     ['no answer', undefined],
     ['null', null],
-    ['an answer without it', { expiresAt: '2027-01-02T12:02:00.000Z' }],
-    ['an empty text', { proof: '' }],
-    ['no text', { proof: { value: 'statement' } }],
+    ['an answer without it', { proof: '0x1af9' }],
+    ['an empty text', { signature: '' }],
+    ['a text that is no hex with 0x', { signature: '1af9' }],
+    ['0x alone', { signature: '0x' }],
+    ['no text', { signature: { value: '0x1af9' } }],
   ])('is none for %s', async (_name, answer) => {
     mockRequestLoginProof.mockResolvedValue(answer);
     await expect(loginProof('bc1q-login')).resolves.toBeUndefined();
