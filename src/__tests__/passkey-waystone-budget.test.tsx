@@ -40,17 +40,25 @@ jest.mock('../config/feature-flags', () => ({
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ waystoneConfirmation: () => () => Promise.resolve({ signature: 'confirmation' }) }),
 }));
+// The recipient without its camera.
+jest.mock('../components/home/wallet/passkey-transfer', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-transfer'),
+  PasskeyRecipientCapture: ({ onSelect }: { onSelect: (value: string) => void }) =>
+    jest.requireActual('react').createElement('button', { onClick: () => onSelect('bcrt1zdest') }, 'Recipient'),
+}));
 type MockApi = Record<
   'waystoneLiveAccount' | 'waystoneLiveAddress' | 'waystoneLivePrepare' | 'waystoneLiveSubmit',
   (request?: unknown) => Promise<unknown>
 >;
+// The key the wallet registers.
+const mockKey = { value: 'own' };
 jest.mock('@dfx.swiss/wallet', () => ({
   ...jest.requireActual('@dfx.swiss/wallet'),
   WaystoneTripleWallet: {
     open: async ({ api, confirmPayment }: { api: MockApi; confirmPayment: (payment: unknown) => Promise<unknown> }) => {
       const call = async (name: keyof MockApi) => {
         try {
-          return await api[name]({});
+          return await api[name]({ publicKey: mockKey.value });
         } catch (cause) {
           throw Object.assign(new Error('refused'), { code: 'waystone-request-failed', cause });
         }
@@ -61,10 +69,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
           await call('waystoneLiveAccount');
           return call('waystoneLiveAddress');
         },
-        send: async () => {
+        send: async (request: object) => {
           await call('waystoneLivePrepare');
           await call('waystoneLiveAccount');
-          await confirmPayment({});
+          await confirmPayment({ ...request, feeSats: 1_000, changeSats: 0, txid: 'ab'.repeat(32) });
           return call('waystoneLiveSubmit');
         },
         dispose: () => undefined,
@@ -73,10 +81,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { LIVE_DEBOUNCE_MS, LIVE_FALLBACK_POLL_MS, startLiveUpdates } from '../components/home/wallet/passkey-live';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { WAYSTONE_ERROR_TEXT, useWaystone } from '../components/home/wallet/passkey-waystone';
+import { WAYSTONE_ERROR_TEXT, WaystoneSendPanel, useWaystone } from '../components/home/wallet/passkey-waystone';
 import type { WalletStreamEvent } from '../util/wallet-event-stream';
 import {
   WAYSTONE_CALL_BUDGET,
@@ -117,6 +125,10 @@ let registrations: number;
 let limited: number;
 // What the next read answers instead of the account.
 let nextRead: (() => Promise<unknown>) | undefined;
+// Whether no read gets an answer.
+let down: boolean;
+// The address wallet-api's account names. While it names none, no registration is reused: every start registers.
+let named: string | null;
 let accounts = 0;
 let accountId: string;
 
@@ -147,7 +159,8 @@ const API: MockApi = {
     admit(reads, LIVE_READS_PER_HOUR, false);
     const answer = nextRead;
     nextRead = undefined;
-    return answer ? answer() : ACCOUNT;
+    if (down) throw new Error('network');
+    return answer ? answer() : { ...ACCOUNT, address: named };
   },
   waystoneLiveAddress: async () => {
     registrations += 1;
@@ -194,14 +207,16 @@ async function changed(): Promise<void> {
   await advance(LIVE_DEBOUNCE_MS);
 }
 
+const openSession = (): OpenPasskey => ({
+  token: 'token-1',
+  credentialId: 'cred',
+  bitcoinNetwork: 'regtest',
+  keys: KEYS,
+  accountId,
+});
+
 function renderWaystone() {
-  const session: OpenPasskey = {
-    token: 'token-1',
-    credentialId: 'cred',
-    bitcoinNetwork: 'regtest',
-    keys: KEYS,
-    accountId,
-  };
+  const session = openSession();
   return renderHook(() => useWaystone(session, API)).result;
 }
 
@@ -261,8 +276,8 @@ async function readAll(wallet: WaystoneWallet, readFor: WaystoneReadFor): Promis
   }
 }
 
-async function startOf(wallet: WaystoneWallet): Promise<boolean> {
-  if ((await wallet.account('start')).kind === 'error') return false;
+async function startOf(wallet: WaystoneWallet, readFor: 'open' | 'start' = 'start'): Promise<boolean> {
+  if ((await wallet.account(readFor)).kind === 'error') return false;
   expect((await wallet.address()).kind).toBe('ok');
   expect((await wallet.account('user')).kind).toBe('ok');
   return true;
@@ -277,6 +292,9 @@ beforeEach(() => {
   registrations = 0;
   limited = 0;
   nextRead = undefined;
+  down = false;
+  named = ACCOUNT.address;
+  mockKey.value = 'own';
   accounts += 1;
   accountId = `account-${accounts}`;
   FakeChannel.posted = [];
@@ -298,12 +316,16 @@ afterEach(() => {
 
 describe('the numbers', () => {
   it("leave 30 payments an hour and 10 calls of each kind free within wallet-api's limits", () => {
-    const { windowMs, eventReads, startReads, paymentReads, readsPerStart, starts } = WAYSTONE_CALL_BUDGET;
+    const { windowMs, eventReads, startReads, userReads, paymentReads, userWrites, readsPerStart, starts } =
+      WAYSTONE_CALL_BUDGET;
     expect(windowMs).toBe(HOUR_MS);
     expect(startReads).toBe(eventReads + starts * readsPerStart);
     expect(paymentReads).toBe(startReads + 30 * 3);
     expect(paymentReads).toBe(LIVE_READS_PER_HOUR - 10);
     expect(starts + 30 * 2).toBe(LIVE_WRITES_PER_HOUR - 10);
+    // What the user asks for leaves the room of one payment.
+    expect(userReads).toBe(paymentReads - 3);
+    expect(userWrites).toBe(LIVE_WRITES_PER_HOUR - 10 - 2);
   });
 });
 
@@ -436,7 +458,7 @@ describe('the payments', () => {
   });
 
   it.each([
-    ['Try again', 'user', WAYSTONE_CALL_BUDGET.startReads],
+    ['Try again', 'user', WAYSTONE_CALL_BUDGET.userReads],
     ['the read after a payment', 'payment', WAYSTONE_CALL_BUDGET.paymentReads],
   ] as const)('reads %s by itself as soon as its own bound allows it', async (_case, readFor, limit) => {
     const state = await readyWithStream();
@@ -461,13 +483,13 @@ describe('the payments', () => {
 });
 
 describe('the starts', () => {
-  it('fills the hour with events, starts, Try again and payments without one refusal of wallet-api', async () => {
+  it('fills the hour with events, starts the app repeats and payments without one refusal of wallet-api', async () => {
+    named = null;
     const wallet = openAdapter();
     expect(await readAll(wallet, 'event')).toBe(WAYSTONE_CALL_BUDGET.eventReads);
     let starts = 0;
     while (await startOf(wallet)) starts += 1;
     expect(starts).toBe(WAYSTONE_CALL_BUDGET.starts);
-    expect(await readAll(wallet, 'user')).toBe(0);
     for (let payment = 0; payment < 30; payment += 1) {
       expect((await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('ok');
       expect((await wallet.account('payment')).kind).toBe('ok');
@@ -475,15 +497,141 @@ describe('the starts', () => {
     expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.paymentReads);
     expect(writes).toHaveLength(110);
     expect(await readAll(wallet, 'payment')).toBe(0);
+    expect(await readAll(wallet, 'user')).toBe(0);
     expect(limited).toBe(0);
   });
 
-  it('starts by itself, without an event, in the moment the starts of the hour allow another one', async () => {
+  // The Send page, opened and left again: every opening is a wallet of its own.
+  const send = (open: OpenPasskey) => (
+    <WaystoneSendPanel
+      open={open}
+      walletApi={API}
+      onDone={() => undefined}
+      unavailable={({ status }) => <p>{status}</p>}
+    />
+  );
+
+  it.each([
+    ['with the registration the page holds', ACCOUNT.address, 1],
+    ['also where every opening registers', null, 61],
+  ])(
+    'opens Send 61 times in an hour and sends a payment after events used up theirs: %s',
+    async (_case, address, registered) => {
+      named = address;
+      await readAll(openAdapter(), 'event');
+      const session = openSession();
+      for (let opening = 1; opening <= 60; opening += 1) {
+        const { unmount } = render(send(session));
+        await flush();
+        expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'recipient');
+        unmount();
+        await advance(30_000);
+      }
+      render(send(session));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Recipient' }));
+      fireEvent.change(screen.getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await flush();
+      fireEvent.click(screen.getByTestId('waystone-confirm'));
+      await flush();
+      expect(screen.getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+      expect(registrations).toBe(registered);
+      expect(writes).toHaveLength(registered + 2);
+      expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.eventReads + 61 * 3 + 3);
+      expect(reads.length).toBeLessThan(LIVE_READS_PER_HOUR);
+      expect(limited).toBe(0);
+    },
+  );
+
+  it('holds back only the starts the app repeats after 50 of them, never Try again', async () => {
+    named = null;
     const other = openAdapter();
     while (await startOf(other));
     expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts);
+    const before = reads.length;
+    down = true;
+    const state = renderWaystone();
+    await flush();
+    // The start of the opened view and its first repeat are the user's.
+    expect(reads).toHaveLength(before + 1);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    await advance(15_000);
+    expect(reads).toHaveLength(before + 2);
+    down = false;
+    await advance(30_000);
+    expect(reads).toHaveLength(before + 2);
+    expect(state.current.notice?.text).toBe(WAYSTONE_ERROR_TEXT['waystone-read-budget']);
+    await act(async () => state.current.retry());
+    await flush();
+    expect(state.current.phase).toEqual({ step: 'ready' });
+    expect(state.current.notice).toBeUndefined();
+    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts + 1);
+    expect(limited).toBe(0);
+  });
+
+  it('leaves the room of one payment when the user has used up the writes or the reads', async () => {
+    named = null;
+    const wallet = openAdapter();
+    while (await startOf(wallet, 'open'));
+    expect(writes).toHaveLength(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(await startOf(wallet)).toBe(false);
+    await readAll(wallet, 'user');
+    expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.userReads);
+    expect((await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 })).kind).toBe('ok');
+    expect((await wallet.account('payment')).kind).toBe('ok');
+    expect(reads).toHaveLength(WAYSTONE_CALL_BUDGET.paymentReads);
+    expect(writes).toHaveLength(LIVE_WRITES_PER_HOUR - 10);
+    expect(limited).toBe(0);
+  });
+
+  it('counts the writes of payments against the starts', async () => {
+    named = null;
+    const wallet = openAdapter();
+    for (let payment = 0; payment < WAYSTONE_CALL_BUDGET.userWrites / 2; payment += 1) {
+      await wallet.send({ destination: 'bcrt1zdest', amountSats: 2_000 });
+    }
+    expect(writes).toHaveLength(WAYSTONE_CALL_BUDGET.userWrites);
+    expect(await startOf(wallet, 'open')).toBe(false);
+    expect(await startOf(wallet)).toBe(false);
+  });
+
+  it('registers again for another key, another or no address at wallet-api, and after an hour', async () => {
+    const registrationsOf = async (wallet = openAdapter()) => {
+      expect(await startOf(wallet, 'open')).toBe(true);
+      return registrations;
+    };
+    expect(await registrationsOf()).toBe(1);
+    expect(await registrationsOf()).toBe(1);
+    mockKey.value = 'other';
+    expect(await registrationsOf()).toBe(2);
+    named = null;
+    expect(await registrationsOf()).toBe(3);
+    named = 'bcrt1zearlier';
+    expect(await registrationsOf()).toBe(4);
+    named = ACCOUNT.address;
+    expect(await registrationsOf()).toBe(5);
+    await advance(HOUR_MS - 1);
+    expect(await registrationsOf()).toBe(5);
+    await advance(1);
+    expect(await registrationsOf()).toBe(6);
+    // Another account has its own registration.
+    expect(await registrationsOf(openAdapter(`${accountId}-other`))).toBe(7);
+  });
+
+  it.each([
+    ['without an event', 0],
+    ['also after events that came meanwhile', 3],
+  ])('starts by itself in the moment the hour allows another start the user asked for, %s', async (_case, events) => {
+    named = null;
+    const other = openAdapter();
     const first = Date.now();
-    await advance(600_000);
+    await startOf(other, 'open');
+    // Only the first one is an hour old then: the starts the app repeats would still wait.
+    await advance(60_000);
+    while (await startOf(other, 'open'));
+    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites);
+    await advance(540_000);
     const state = renderWaystone();
     await flush();
     expect(state.current.phase).toEqual({ step: 'loading' });
@@ -491,10 +639,19 @@ describe('the starts', () => {
       text: WAYSTONE_ERROR_TEXT['waystone-read-budget'],
       retryAfter: (HOUR_MS - 600_000) / 1000,
     });
+    if (events > 0) {
+      act(() => {
+        stop = startLiveUpdates('token-1', true);
+      });
+    }
+    for (let event = 0; event < events; event += 1) {
+      await changed();
+      await advance(1_000);
+    }
     await advance(first + HOUR_MS - Date.now() - 1);
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts);
+    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites);
     await advance(1);
-    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.starts + 1);
+    expect(registrations).toBe(WAYSTONE_CALL_BUDGET.userWrites + 1);
     expect(state.current.phase).toEqual({ step: 'ready' });
   });
 });

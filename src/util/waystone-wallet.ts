@@ -153,16 +153,20 @@ export type WaystoneResult<T> =
 
 /**
  * What an account read is for: `event` an event of wallet-api, the focus of the tab or a timer, `user` Try again and the
- * read that ends a start, `start` the first read of a start, `payment` the read after a payment.
+ * read that ends a start, `open` the first read of a start the user asked for (a view that opens, Try again), `start` the
+ * first read of a start the app repeats by itself, `payment` the read after a payment.
  */
-export type WaystoneReadFor = 'event' | 'user' | 'start' | 'payment';
+export type WaystoneReadFor = 'event' | 'user' | 'open' | 'start' | 'payment';
 
 /**
  * The Waystone wallet of one unlocked wallet session. No call throws. Its keys are made once, when it opens; every call
  * waits for them, and a refusal of the key generation is the answer of each call (the package's code).
  */
 export interface WaystoneWallet {
-  /** Registers the stable address at wallet-api (`stableAddress: true`); on every open of the unlocked wallet. */
+  /**
+   * Registers the stable address at wallet-api (`stableAddress: true`), on every open of the unlocked wallet, or takes the
+   * answer of the registration this page made within the last hour (`keptRegistrations`).
+   */
   address(): Promise<WaystoneResult<WaystoneAddress>>;
   /** Reads the account, or answers `waystone-read-budget` without a call (WAYSTONE_CALL_BUDGET). */
   account(readFor?: WaystoneReadFor): Promise<WaystoneResult<WaystoneAccount>>;
@@ -220,14 +224,18 @@ const refuse = (code: string) => Object.assign(new Error(code), { code });
  * DFXswiss/wallet-api. Beyond them it answers 429, and a payment, which reads the account itself, is refused.
  *
  * - A start makes 3 reads (`readsPerStart`: its first one, the one inside the package's `address()`, its last one) and 1
- *   write, the registration. `starts`: 50 an hour, 150 reads and 50 writes.
+ *   write, the registration; no write where the page still holds the registration of the same address
+ *   (`keptRegistrations`). `starts`: the app repeats starts by itself only while fewer than 50 registrations were made,
+ *   150 reads and 50 writes.
  * - A payment makes 3 reads (the package's after the prepare, the adapter's after the confirmation, the page's after the
- *   submit) and 2 writes. 30 an hour are kept free: 90 reads and 60 writes. The app never holds back a read inside a
- *   payment.
+ *   submit) and 2 writes. 30 an hour are kept free of everything the app does by itself: 90 reads and 60 writes. The app
+ *   never holds back a read inside a payment.
  * - `eventReads`: an event is read only while fewer than 350 reads of any kind were made in the last hour, `startReads`:
- *   a start or Try again only while fewer than 500 were, and `paymentReads`: the page's read after a payment only while
- *   fewer than 590 were. 350 + 150 + 90 = 590 reads and 50 + 60 = 110 writes; the 10 left of each are for windows that
- *   call in the same moment.
+ *   a start the app repeats only within 500, and `paymentReads`: the page's read after a payment only within 590.
+ *   350 + 150 + 90 = 590 reads and 50 + 60 = 110 writes; the 10 left of each are for windows that call in the same moment.
+ * - `userReads` and `userWrites`: what the user asks for, a view that opens or Try again, may use all of that but one
+ *   payment: 590 - 3 = 587 reads and 110 - 2 = 108 writes of any kind. So the user is held back only where wallet-api's
+ *   own limit is near, and the payment the view was opened for still fits.
  *
  * 350 reads are one every 10.3 s for good. What comes faster is read at once until the 350 are used, then each time the
  * oldest read of the hour is an hour old. Every call is counted when it is sent, also one wallet-api then refuses.
@@ -236,16 +244,23 @@ export const WAYSTONE_CALL_BUDGET = {
   windowMs: 3_600_000,
   eventReads: 350,
   startReads: 500,
+  userReads: 587,
   paymentReads: 590,
+  userWrites: 108,
   readsPerStart: 3,
   starts: 50,
 } as const;
 
+// `payment`: a prepare or a submit, a live write of wallet-api as the registration is.
 interface CountedCall {
   id: string;
-  kind: 'read' | 'registration';
+  kind: 'read' | 'registration' | 'payment';
   at: number;
 }
+
+const READS: readonly CountedCall['kind'][] = ['read'];
+const REGISTRATIONS: readonly CountedCall['kind'][] = ['registration'];
+const WRITES: readonly CountedCall['kind'][] = ['registration', 'payment'];
 
 // The calls of the last hour by wallet account, of every wallet this page opened and of its other windows. They live in
 // memory only ("The device never stores wallet data", CONTRIBUTING.md), and the open windows tell each other over a
@@ -287,15 +302,29 @@ function countCall(account: string, kind: CountedCall['kind']): void {
   windows?.postMessage({ account, calls: [call] });
 }
 
-// How long until `needed` more calls of the kind keep to `limit` in the sliding hour; 0 when they do now.
-function waitForRoom(account: string, kind: CountedCall['kind'], limit: number, needed: number): number {
+type AddressRequest = Parameters<WaystoneTripleApi['waystoneLiveAddress']>[0];
+type AddressAnswer = Awaited<ReturnType<WaystoneTripleApi['waystoneLiveAddress']>>;
+
+// The last registration of each wallet account wallet-api answered, in memory only and public data only (the request names
+// the public key and the address). Every view opens a wallet of its own, which registers the same address; within the hour
+// such a start takes this answer instead of a live write, as long as wallet-api's account names the address
+// (`sharedCalls`). After an hour it is registered again.
+const keptRegistrations = new Map<string, { request: string; answer: AddressAnswer; at: number }>();
+
+function keptRegistration(account: string): { request: string; answer: AddressAnswer } | undefined {
+  const kept = keptRegistrations.get(account);
+  return kept && Math.abs(Date.now() - kept.at) < WAYSTONE_CALL_BUDGET.windowMs ? kept : undefined;
+}
+
+// How long until `needed` more calls of the kinds keep to `limit` in the sliding hour; 0 when they do now.
+function waitForRoom(account: string, kinds: readonly CountedCall['kind'][], limit: number, needed: number): number {
   const now = Date.now();
   const known = countedCalls.get(account) ?? new Map<string, CountedCall>();
   const times: number[] = [];
   known.forEach((call, id) => {
     // Also a time an hour ahead, after the device's clock was set back.
     if (Math.abs(now - call.at) >= WAYSTONE_CALL_BUDGET.windowMs) known.delete(id);
-    else if (call.kind === kind) times.push(call.at);
+    else if (kinds.includes(call.kind)) times.push(call.at);
   });
   const tooMany = times.length + needed - limit;
   if (tooMany <= 0) return 0;
@@ -304,13 +333,20 @@ function waitForRoom(account: string, kind: CountedCall['kind'], limit: number, 
 }
 
 function budgetWait(account: string, readFor: WaystoneReadFor): number {
-  const { eventReads, startReads, paymentReads, readsPerStart, starts } = WAYSTONE_CALL_BUDGET;
-  if (readFor === 'payment') return waitForRoom(account, 'read', paymentReads, 1);
-  if (readFor === 'event') return waitForRoom(account, 'read', eventReads, 1);
-  if (readFor === 'user') return waitForRoom(account, 'read', startReads, 1);
+  const { eventReads, startReads, userReads, paymentReads, userWrites, readsPerStart, starts } = WAYSTONE_CALL_BUDGET;
+  if (readFor === 'payment') return waitForRoom(account, READS, paymentReads, 1);
+  if (readFor === 'event') return waitForRoom(account, READS, eventReads, 1);
+  if (readFor === 'user') return waitForRoom(account, READS, userReads, 1);
+  const registers = keptRegistration(account) === undefined;
+  const asked = Math.max(
+    waitForRoom(account, READS, userReads, readsPerStart),
+    registers ? waitForRoom(account, WRITES, userWrites, 1) : 0,
+  );
+  if (readFor === 'open') return asked;
   return Math.max(
-    waitForRoom(account, 'read', startReads, readsPerStart),
-    waitForRoom(account, 'registration', starts, 1),
+    asked,
+    waitForRoom(account, READS, startReads, readsPerStart),
+    registers ? waitForRoom(account, REGISTRATIONS, starts, 1) : 0,
   );
 }
 
@@ -356,8 +392,10 @@ async function requireNode(node: NodeWatch): Promise<void> {
 /**
  * The four calls of a `useWalletApi` answer (or a `WalletApi` of @dfx.swiss/core, whose methods have exactly the types
  * of `WaystoneTripleApi`), or undefined when the client lacks one. No faucet: only these four calls reach the package,
- * each called on its own object. Here every account read and registration of `account` is counted (WAYSTONE_CALL_BUDGET),
- * also those the package makes by itself.
+ * each called on its own object. Here every account read and live write of `account` is counted (WAYSTONE_CALL_BUDGET),
+ * also those the package makes by itself, and a registration the page made within the hour is not made again
+ * (`keptRegistrations`): only for exactly the same request, and only while the newest account answer, which the package
+ * reads right before it, names that address. Where wallet-api holds another address or none, it is registered.
  */
 function sharedCalls(api: unknown, node: NodeWatch, account: string): WaystoneTripleApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
@@ -371,21 +409,40 @@ function sharedCalls(api: unknown, node: NodeWatch, account: string): WaystoneTr
   ) {
     return undefined;
   }
+  // The address the newest account answer names.
+  let named: string | null | undefined;
   return {
-    waystoneLiveAddress: async (request) => {
+    waystoneLiveAddress: async (request: AddressRequest) => {
+      const asked = JSON.stringify(request);
+      const kept = keptRegistration(account);
+      if (named && kept?.request === asked && kept.answer.address === named) return kept.answer;
       countCall(account, 'registration');
-      return ofGeneration(await waystoneLiveAddress.call(client, request));
+      const answer = ofGeneration(await waystoneLiveAddress.call(client, request));
+      keptRegistrations.set(account, { request: asked, answer, at: Date.now() });
+      return answer;
     },
     waystoneLiveAccount: () => {
       countCall(account, 'read');
-      const read = (async () => ofGeneration(await waystoneLiveAccount.call(client)))();
+      const read = (async () => {
+        const answer = ofGeneration(await waystoneLiveAccount.call(client));
+        named = answer.address;
+        // The next start registers again, and the budget counts on it.
+        if (keptRegistrations.get(account)?.answer.address !== named) keptRegistrations.delete(account);
+        return answer;
+      })();
       node.up = read.then(waystoneNodeUp, () => false);
       return read;
     },
-    waystoneLivePrepare: async (request) => ofGeneration(await waystoneLivePrepare.call(client, request)),
+    waystoneLivePrepare: async (request) => {
+      countCall(account, 'payment');
+      return ofGeneration(await waystoneLivePrepare.call(client, request));
+    },
     // Not checked here: the payment is already submitted. The package reads the answer: whatever does not show the
     // payment as queued under these rules leaves its outcome open (`waystone-live-submit-unknown`).
-    waystoneLiveSubmit: (request) => waystoneLiveSubmit.call(client, request),
+    waystoneLiveSubmit: (request) => {
+      countCall(account, 'payment');
+      return waystoneLiveSubmit.call(client, request);
+    },
   };
 }
 

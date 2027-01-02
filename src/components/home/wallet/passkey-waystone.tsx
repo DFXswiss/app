@@ -100,7 +100,7 @@ export const WAYSTONE_POLL_MS = 15_000;
  *
  * This gap bounds the pace, not the hour: 500 ms alone would be 7200 reads an hour, and wallet-api admits 600 per account
  * over all windows and devices. The adapter counts the calls and lets events use 350 of them (WAYSTONE_CALL_BUDGET,
- * util/waystone-wallet.ts, with the derivation); the rest stays for starts and payments. Once they are used it answers
+ * util/waystone-wallet.ts, with the derivation); the rest stays for starts, what the user asks for and payments. Once they are used it answers
  * `waystone-read-budget` without a call, and the event is read in the moment the oldest read of the hour is an hour old
  * (`repeatOwed`), after a burst of a few minutes up to nearly an hour later. wallet-api sends an event to every account
  * with an address whenever its node's height changes, however often that is, and the event carries no data, so only
@@ -669,7 +669,8 @@ function SendSheet({
  * the wallet's own Waystone address once Waystone is ready in the shared mode, loading until then, the refusal with Try
  * again while the start can still end ready, and unavailable where the wallet offers no Waystone (another environment,
  * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the home page:
- * opening the deposit registers the same address again, which pays no second grant.
+ * opening the deposit registers the same address again, or takes the page's registration of the last hour
+ * (util/waystone-wallet.ts), and neither pays a second grant.
  */
 export type WaystoneDeposit =
   | { status: 'loading' }
@@ -1067,6 +1068,10 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
   const refusedWrites = useRef(0);
   // What the next read of the ready wallet is for, where it is more than an event (WaystoneReadFor).
   const nextReadFor = useRef<'user' | 'payment' | undefined>(undefined);
+  // How many of the next starts are the user's (WaystoneReadFor `open`): the one a view that opens or Try again asked for
+  // and, if it is refused, its first repeat. Later repeats are the app's own and keep to its smaller share
+  // (WAYSTONE_CALL_BUDGET).
+  const userStarts = useRef(0);
   // What the last account answer said (waystoneNews).
   const accountSeen = useRef<string | undefined>(undefined);
   const version = useWaystoneVersion();
@@ -1185,7 +1190,11 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     if (readyWallet.current === target) {
       readFor = nextReadFor.current ?? 'event';
       nextReadFor.current = undefined;
-    } else readFor = legacy ? 'start' : 'user';
+    } else if (!legacy) readFor = 'user';
+    else if (userStarts.current > 0) {
+      userStarts.current -= 1;
+      readFor = 'open';
+    } else readFor = 'start';
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
     try {
       result = await target.account(readFor);
@@ -1202,6 +1211,8 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
         if (result.code === 'waystone-read-budget') nextReadFor.current ??= readFor === 'payment' ? 'payment' : 'user';
         else if (readFor === 'payment') nextReadFor.current ??= 'user';
       }
+      // A start the user asked for that the app's own budget held back was not tried: it stays the user's.
+      if (readFor === 'open' && result.code === 'waystone-read-budget') userStarts.current += 1;
       refused(target, result, asked);
       return undefined;
     }
@@ -1376,6 +1387,7 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     setWallet(target);
     // A new wallet repeats its start from the first wait again.
     startRepeats.current = 0;
+    userStarts.current = 2;
     if (!quiet) {
       // wallet-api's wait belongs to the account of the session it named; another session or key ring starts without it,
       // and owes nothing of what was asked for the earlier one.
@@ -1484,7 +1496,10 @@ export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phas
     const target = wallet as WaystoneWallet;
     setNotice(undefined);
     askForNews();
-    if (readyWallet.current !== target) return void start(target);
+    if (readyWallet.current !== target) {
+      userStarts.current = 2;
+      return void start(target);
+    }
     nextReadFor.current ??= 'user';
     void read(target);
   };

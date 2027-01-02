@@ -2036,7 +2036,8 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   früherer Schlüssel oder eine frühere Empfangsadresse wird nie angeboten.
 - **Registrierung:** jedes Mal, wenn eine Ansicht von Testnet mit Waystone öffnet (die Startseite auf Testnet, die
   Einzahlungsansicht oder die Send-Schritte von Waystone), in einer entsperrten Sitzung, auch nach Anmeldung,
-  Entsperrung und Neuladen. Ein neues Konto bekommt von
+  Entsperrung und Neuladen. Hat die Seite dieselbe Adresse in der letzten Stunde schon registriert und nennt wallet-api
+  sie im Konto, gilt diese Registrierung weiter. Ein neues Konto bekommt von
   wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); auf der neuen Generation
   bekommt ein berechtigtes Konto sie einmal neu, auch wenn es auf der früheren Kette schon eine hatte. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
   sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch eine frühere Adresse (eine Wegwerf-Adresse oder
@@ -2075,8 +2076,10 @@ App und wallet-api lassen sich deshalb in jeder Reihenfolge ausliefern; einen ei
   (`waystone-regtest.limiter.ts` von DFXswiss/wallet-api), über alle Fenster und Geräte zusammen, meldet aber auch jede
   neue Blockhöhe. Damit Ereignisse einer Zahlung nichts wegnehmen, teilt die App diese Aufrufe ein
   (`WAYSTONE_CALL_BUDGET` in `src/util/waystone-wallet.ts`, dort mit Herleitung): Ereignisse lesen, solange es in der
-  letzten Stunde weniger als 350 Lesungen waren, Starts und **Try again** unter 500, höchstens 50 Starts; 90 Lesungen und
-  60 Schreibaufrufe bleiben für 30 Zahlungen frei. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
+  letzten Stunde weniger als 350 Lesungen waren, und einen abgelehnten Start wiederholt die App von selbst nur bis 500
+  Lesungen und 50 Registrierungen; 90 Lesungen und 60 Schreibaufrufe bleiben damit für 30 Zahlungen frei. Was der Nutzer
+  selbst verlangt, eine Ansicht öffnen oder **Try again**, hält erst die Nähe der Grenze von wallet-api zurück: bis 587
+  Lesungen und 108 Schreibaufrufe, damit danach noch eine Zahlung Platz hat. Eine Lesung alle 10,3 s geht damit dauerhaft; kommen Ereignisse
   schneller und sind die 350 verbraucht, zeigt die Wallet einen Hinweis mit **Try again** und liest in dem Moment, in dem
   die älteste Lesung eine Stunde alt ist. Senden geht währenddessen weiter. Gezählt wird nur im Speicher der Seite, und
   offene Fenster desselben Browsers teilen sich den Stand mit (`BroadcastChannel`). Andere Geräte und ein Neuladen ohne
