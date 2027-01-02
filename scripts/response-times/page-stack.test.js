@@ -59,6 +59,14 @@ test('the API is built with its assets and the types its decorated fields need',
       export class Other {}`,
     'src/thing.entity.ts': source,
     'src/thing.dto.ts': source,
+    'src/thing.controller.ts': `
+      import { Kind, Name, Other } from './types';
+      export const types: Record<string, unknown> = {};
+      (Reflect as any).metadata = (key: string, type: unknown) => () => { types[key] = type; };
+      const part = (_: object, __: string, ___: number) => undefined;
+      export class Things {
+        find(@part kind: Kind, @part name: Name, @part other: Other) {}
+      }`,
     'src/plain.ts': 'export const plain = 1;',
     'src/plain.spec.ts': '',
     'src/global.d.ts': '',
@@ -69,11 +77,14 @@ test('the API is built with its assets and the types its decorated fields need',
   build(root);
 
   const dist = path.join(root, 'dist', 'src');
-  const { types } = require(path.join(dist, 'thing.entity.js'));
   const { Other } = require(path.join(dist, 'types.js'));
-  assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
-  // Outside an entity a type alias stays what it is without the type check.
-  assert.equal(require(path.join(dist, 'thing.dto.js')).types.name, Object);
+  for (const name of ['thing.entity.js', 'thing.dto.js']) {
+    const { types } = require(path.join(dist, name));
+    assert.deepEqual(types, { kind: String, level: Number, mixed: Object, name: String, other: Other, text: String });
+  }
+  // In a file without a decorated field a type alias stays what it is without the type check.
+  const { types } = require(path.join(dist, 'thing.controller.js'));
+  assert.deepEqual(types['design:paramtypes'], [String, Object, Other]);
   assert.equal(fs.readFileSync(path.join(dist, 'mail/a/b.hbs'), 'utf8'), 'mail');
   assert.equal(fs.readFileSync(path.join(dist, 'abi/a.json'), 'utf8'), '[]');
   assert.doesNotMatch(fs.readFileSync(path.join(dist, 'plain.js'), 'utf8'), /typeOf/);
