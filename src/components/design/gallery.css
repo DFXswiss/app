@@ -35,7 +35,8 @@
     align-self: flex-start;
   }
 
-  .ds-gallery-state .ds-field + .ds-field {
+  /* A filter bar sets the distance of its fields itself. */
+  .ds-gallery-state .ds-field + .ds-field:not(.ds-filters-fields > *) {
     margin-block-start: var(--ds-space-group);
   }
 
