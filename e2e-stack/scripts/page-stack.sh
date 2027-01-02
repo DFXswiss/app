@@ -109,7 +109,7 @@ start_api() {
       FRICK_BASE_URL=http://127.0.0.1:3997 FRICK_VBAN_API_URL=http://127.0.0.1:3997 FRICK_API_KEY=page-stack \
       FRICK_CUSTOMER=page-stack FRICK_PRIVATE_KEY="$BANK_PRIVATE_KEY" FRICK_SERVER_PUBLIC_KEY="$BANK_PUBLIC_KEY" \
       REALUNIT_GRAPH_URL=http://127.0.0.1:3998 REALUNIT_PRIZE_WALLET_ADDRESS=0x9999999999999999999999999999999999999999 \
-      NODE_PATH="$DIR/api/dist" MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 \
+      LOC_TEST_WEBAUTHN_ROOT_PEM="$FIDO_TEST_ROOT" NODE_PATH="$DIR/api/dist" MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 \
       node --max-old-space-size=480 --max-semi-space-size=8 dist/src/main > "$RUN_DIR/api.log" 2>&1
   ) &
   API_PID=$!
@@ -171,6 +171,13 @@ run_sealed() {
   BANK_PRIVATE_KEY="$BANK_PRIVATE_KEY" node "$STACK_DIR/scripts/page-stack-bank.js" 3997 > "$RUN_DIR/bank.log" 2>&1 &
   wait_for bank http://127.0.0.1:3997/ $!
 
+  # A test chain of this run, as up.sh makes one: the API trusts its root, and the stand-in YubiKey of the specs signs the
+  # attestation of a registration with the certificate below it.
+  local fido_chain
+  fido_chain="$(node "$STACK_DIR/scripts/fido-test-chain.mjs")"
+  FIDO_TEST_ROOT="$(sed -n 's/^E2E_WEBAUTHN_TEST_ROOT_PEM=//p' <<< "$fido_chain")"
+  mapfile -t fido_leaf < <(grep '^E2E_WEBAUTHN_TEST_LEAF_' <<< "$fido_chain")
+
   # The API makes the schema at its first start and reads the rows of up.sh into memory only at the next one.
   start_api
   sed -n "/<<'SQL'/,/^SQL\$/p" "$STACK_DIR/scripts/up.sh" | grep -v 'SQL' | sql
@@ -199,7 +206,7 @@ run_sealed() {
   local ibans
   ibans="$(sed -n "/<<'NODE'/,/^NODE\$/p" "$STACK_DIR/images/playwright/entrypoint.sh" | sed '1d;$d' | node -)"
   # NODE_OPTIONS: the test runner gets a small heap, so the memory is there for the browser.
-  env "${test_env[@]}" TEST_IBAN="${ibans% *}" TEST_COUNTERPARTY_IBAN="${ibans#* }" E2E_API_URL=http://127.0.0.1:3100 E2E_FRONTEND_URL=http://frontend.e2e.test \
+  env "${test_env[@]}" "${fido_leaf[@]}" TEST_IBAN="${ibans% *}" TEST_COUNTERPARTY_IBAN="${ibans#* }" E2E_API_URL=http://127.0.0.1:3100 E2E_FRONTEND_URL=http://frontend.e2e.test \
     E2E_WALLET_API_URL=http://127.0.0.1:3200 E2E_WALLET_PG_URL=postgres://wallet:wallet@127.0.0.1:5432/wallet \
     NODE_OPTIONS='--max-old-space-size=192 --max-semi-space-size=2' node node_modules/@playwright/test/cli.js test --reporter=list --output="$RUN_DIR/results" "$@"
 }

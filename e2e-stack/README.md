@@ -892,6 +892,22 @@ afterwards), write them to a file and enter them with `node scripts/response-tim
 runs without its sync service, a chain and a price source: `specs/fixtures/page-visit-wallet.ts` writes the rows that
 service would, all synthetic.
 
+The last case of `specs/response-times.spec.ts` times what no page visit reaches on `/hardware-key/approve`, through
+front-api and with the same keys as the page: the list, its stream to the first event, the challenge and the verification
+of an approval through the helper, and a registration until it shows on the open page. It times the stream at the DFX API
+as well. A stream that stays silent for 10 seconds, or a registration the open page misses for as long, fails the case by
+name, and the case still times the other calls. `measure.js` does not start it.
+It prints every value in lines that begin with `call-time`; they are no rows of the list, which holds pages only, and go
+into `docs/response-time-inventory.md`. `page-stack.sh` makes a FIDO test chain for each run, as `up.sh` does, so the DFX
+API takes the registrations of the stand-in YubiKey:
+
+```bash
+mkdir /root/page-stack
+bash e2e-stack/scripts/page-stack.sh prepare /root/page-stack
+E2E_MEASURE_PAGES=1 bash e2e-stack/scripts/page-stack.sh run /root/page-stack response-times.spec.ts \
+  --project=chromium --grep 'response times of the calls of /hardware-key/approve'
+```
+
 ## Where a test runs: ci, dev, stg, prd
 
 Why, when a test may run on dev, stg or prd, and what is planned: [docs/test-environments.md](../docs/test-environments.md).

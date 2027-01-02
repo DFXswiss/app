@@ -5,6 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { loginAs } from './auth';
 import { queryOne, queryRows } from './db';
 import {
   createBankAccount,
@@ -22,6 +23,9 @@ import {
   type CreateTransactionOptions,
   type CreateUserResult,
 } from './factories';
+import { DASHBOARD_ORIGIN } from './hardware-key-dashboard';
+import { tokenClaims } from './hardware-key-proof';
+import { FakeYubiKey } from './hardware-key-webauthn';
 import { mailLoginCode, requestMailLogin } from './mail';
 import { lnurlEncode } from './third-party';
 
@@ -96,7 +100,54 @@ async function makeRealUnitCustomer({ userDataId }: CreateUserResult): Promise<v
   await queryRows(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [userDataId]);
 }
 
+/**
+ * The volume of /hardware-key/approve, an upper bound of what one staff account can realistically have: a key waits only
+ * between its registration on the dashboard and its approval or revocation, and one person holds a main YubiKey and a
+ * spare. The API reads every key the account ever had, so as many earlier ones are there, and the keys of all other
+ * staff accounts share the table. docs/response-time-inventory.md holds the reasoning.
+ */
+export const WAITING_DASHBOARD_KEYS = 10;
+const EARLIER_DASHBOARD_KEYS = 10;
+const KEYS_OF_OTHERS = 200;
+/** As long as the PEM of an attestation certificate, which the API reads with the key. */
+const CERTIFICATE = 'e2e placeholder '.repeat(64);
+
+/** Signs the admin in, whose account gets the keys of the dashboard; the keys of the others belong to `customer`. */
+export async function adminWithDashboardKeys(customer: CreateUserResult): Promise<{ jwt: string; account: number }> {
+  // First: the sign-in plants the key that proves the session only while the account has no active one.
+  const { jwt } = await loginAs('Admin');
+  const { account } = tokenClaims(jwt);
+  if (account == null) throw new Error('the token of the admin has no account');
+
+  const certificates = { attestation: CERTIFICATE, attestationIntermediate: CERTIFICATE };
+  for (let index = 0; index < EARLIER_DASHBOARD_KEYS + WAITING_DASHBOARD_KEYS; index++) {
+    const key = new FakeYubiKey();
+    const isEarlier = index < EARLIER_DASHBOARD_KEYS;
+    await insert('hardware_key', {
+      ...{ userDataId: account, method: 'WebAuthn', origin: DASHBOARD_ORIGIN, signCount: 0, ...certificates },
+      ...{ fingerprint: key.fingerprint, publicKey: key.publicKeyLine, credentialId: key.id },
+      status: isEarlier && index % 2 ? 'Revoked' : 'Active',
+      approvedAt: isEarlier ? new Date() : null,
+    });
+  }
+  await queryRows(
+    `INSERT INTO hardware_key
+       ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status, "approvedAt")
+     SELECT $1, 'SHA256:${TAG}-' || n, 'ssh-ed25519 ${TAG}', '5.7.4', n, $2, $2, 'Active', now()
+     FROM generate_series(1, ${KEYS_OF_OTHERS}) AS n`,
+    [customer.userDataId, CERTIFICATE],
+  );
+  await queryRows('ANALYZE hardware_key');
+  return { jwt, account };
+}
+
 export const PAGE_DATA = {
+  /** The list of /hardware-key/approve, on the account of the admin who opens the page. */
+  dashboardKeys: async (customer) => {
+    await adminWithDashboardKeys(customer);
+    return {};
+  },
+
   account: async ({ userDataId }) => ({ id: `${userDataId}` }),
 
   accountKycStep: async ({ userDataId }) => {

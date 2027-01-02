@@ -247,42 +247,70 @@ const CLEARANCE_POLL_INTERVAL_MS = 2_500;
 /**
  * Waits until every account is cleared in every API process: GET /v1/support/0/scorechain (entry roles Compliance and
  * Debug) answers 200 instead of 403 STAFF_KYC_REQUIRED. It lists the screenings of the account in the path; there is no
- * account 0, so the list is empty and no row is read or written. Any other answer fails at once. A wait that runs out
- * names every account that is still not cleared, and the process.
+ * account 0, so the list is empty and no row is read or written. Any other answer fails at once. The one deadline bounds
+ * every request with its body and every pause, so a request that hangs ends the wait too. A wait that runs out names
+ * every probe still outstanding: the account with its role, the process, and what became of it.
  */
 async function waitForStaffKycClearance(accounts: ClearanceAccount[]): Promise<void> {
   const deadline = Date.now() + CLEARANCE_TIMEOUT_MS;
 
-  const uncleared = await Promise.all(
+  const outstanding = await Promise.all(
     clearanceProcesses().map(async ([apiProcess, base]) => {
+      const name = (list: ClearanceAccount[], state: string) =>
+        list.map((account) => `${account.name} at ${apiProcess}: ${state}`);
       let waiting = accounts;
       for (;;) {
         const refused: ClearanceAccount[] = [];
-        for (const account of waiting) {
-          if (!(await isCleared(account, apiProcess, base))) refused.push(account);
+        for (const [index, account] of waiting.entries()) {
+          const isAccountCleared = await isCleared(account, apiProcess, base, deadline);
+          if (isAccountCleared === undefined) {
+            return [
+              ...name(refused, 'STAFF_KYC_REQUIRED'),
+              ...name([account], 'no answer in time'),
+              ...name(waiting.slice(index + 1), 'not asked any more in the last round'),
+            ];
+          }
+          if (!isAccountCleared) refused.push(account);
         }
         waiting = refused;
-        if (!waiting.length || Date.now() >= deadline) return waiting.map(({ name }) => `${name} at ${apiProcess}`);
-        await new Promise((r) => setTimeout(r, CLEARANCE_POLL_INTERVAL_MS));
+        if (!waiting.length) return [];
+        const pause = Math.min(CLEARANCE_POLL_INTERVAL_MS, Math.max(0, deadline - Date.now()));
+        await new Promise((r) => setTimeout(r, pause));
+        if (Date.now() >= deadline) return name(waiting, 'STAFF_KYC_REQUIRED');
       }
     }),
   ).then((lists) => lists.flat());
 
-  if (uncleared.length) {
+  if (outstanding.length) {
     throw new Error(
-      `waitForStaffKycClearance: after ${CLEARANCE_TIMEOUT_MS / 1000} s the API still answers STAFF_KYC_REQUIRED for ` +
-        `${uncleared.join(', ')}. The setting staffKycClearance was written by global.setup and is rebuilt every minute ` +
-        'by StaffKycClearanceService.syncStaffKycClearance; ProcessService.resyncStaffKycClearance should load it into ' +
+      `waitForStaffKycClearance: after ${CLEARANCE_TIMEOUT_MS / 1000} s these probes are outstanding: ` +
+        `${outstanding.join(', ')}. "no answer in time": that request was still open at the end. STAFF_KYC_REQUIRED: the ` +
+        'setting staffKycClearance was written by global.setup and is rebuilt every minute by StaffKycClearanceService.syncStaffKycClearance; ProcessService.resyncStaffKycClearance should load it into ' +
         'each API process every ~30 s. One of the two did not run, or the account lost its staff role or verified name.',
     );
   }
 }
 
-async function isCleared(account: ClearanceAccount, apiProcess: string, base: string): Promise<boolean> {
-  const res = await fetch(`${base}/v1/support/0/scorechain`, {
-    headers: { Authorization: `Bearer ${account.token}` },
-  });
-  const body = await res.text();
+/** Whether the account is cleared; undefined when the deadline passed before the whole answer was there. */
+async function isCleared(
+  account: ClearanceAccount,
+  apiProcess: string,
+  base: string,
+  deadline: number,
+): Promise<boolean | undefined> {
+  const signal = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+  let res: Response;
+  let body: string;
+  try {
+    res = await fetch(`${base}/v1/support/0/scorechain`, {
+      headers: { Authorization: `Bearer ${account.token}` },
+      signal,
+    });
+    body = await res.text();
+  } catch (error) {
+    if (signal.aborted) return undefined;
+    throw error;
+  }
   if (res.status === 200) return true;
   if (res.status === 403 && body.includes('STAFF_KYC_REQUIRED')) return false;
   throw new Error(

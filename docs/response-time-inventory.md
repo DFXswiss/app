@@ -513,21 +513,51 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                        | DFXswiss/app#2477 |        500 |
 
 The page `/hardware-key/approve` (DFXswiss/app#2729) offers the approval only on the DFX API's signal `keySelfApproval`
-of `GET /v1/auth/hardwareKey/status`. Its row of the response times holds the view without the signal, measured on the
-small page stack (43.7 ms, test run tr-7e58233d8b7e), whose API does not send the signal. Each entry below has the
-maximum of 500 ms and is entered by DFXswiss/app#2729:
+of `GET /v1/auth/hardwareKey/status`. The DFX API sends it now, so the small page stack measures the page with its list:
+99.6 ms on 2027-01-02, within the maximum of 500 ms (`docs/response-times/20270102T191754Z-f8d4d76c.csv`, test run
+tr-5111bac75cd3). The page asks for the status first and for the list only after the signal, because it calls no route
+the API does not offer; it reads the list and the account's own keys side by side. The figure holds this whole path. The
+row before it (38.0 ms) ended at the title of the page, so it was no figure for the list.
 
-- **Page `/hardware-key/approve` with the list of the waiting keys, and its call `GET /v1/auth/hardwareKey/selfApproval`.**
-  Reason: no API the stacks run sends the signal. Run that delivers the figure:
-  `node scripts/response-times/measure.js /hardware-key/approve` with an API that sends it. The page asks for the status
-  first and for the list only after the signal, because it calls no route the API does not offer; it reads the list and
-  the account's own keys side by side. The figure holds this whole path.
-- **`GET /v1/auth/hardwareKey/selfApproval/wait` (the event stream of that list; to its first event).** Reason and run: as
-  above.
-- **`POST /v1/auth/hardwareKey/selfApproval/challenge`, `/verify`, `/webAuthn/challenge` and `/webAuthn/verify`.** Reason:
-  as above, and only the confirmation of the person sends them, so no page visit does. Run that delivers the figure: a
-  full-stack run outside the CI with such an API, whose describe "approval of a YubiKey registered on the dashboard" in
-  `e2e-stack/specs/hardware-key.spec.ts` then approves a key on each path.
+The calls of the page have no row of their own, because the list of the response times holds pages only. The case
+"response times of the calls of /hardware-key/approve" of `e2e-stack/specs/response-times.spec.ts` times them
+(`e2e-stack/README.md`, "Measuring the load time of a page"). Test run tr-ab36c0341eea of 2027-01-02 at `3ed19e34`, in a
+stack of its own, through front-api unless the line says otherwise, every value in ms in the order of the requests. Each
+call has the maximum of 500 ms, and a registration has to show on the open page in under one second:
+
+- **`GET /v1/auth/hardwareKey/selfApproval`: over the maximum, highest 797.7.** 797.7 25.2 15.5 17.2 21.2 15.3 15.6 15.9
+  82.3 15.9 18.2 58.4 17.4 14.7 15.5 12.9 14.2 19.0 14.8 14.9. The first request is the one over it.
+- **`GET /v1/auth/hardwareKey/selfApproval/wait`, the event stream, to its first event: no event within 10 s.** The case
+  stops at the first stream that stays silent. At the DFX API itself the highest of 20 is 46.5: 28.3 21.8 28.8 23.6 23.4
+  28.9 26.2 25.0 24.0 24.0 21.3 25.0 22.9 29.3 24.7 40.8 33.4 46.5 39.0 23.1. front-api (DFXswiss/api at `1cfb1e93`)
+  collects an answer of the DFX API and passes it on only at its end (`proxy` in
+  `src/forward/backend-forward.service.ts`), and this stream ends after 10 minutes at the latest.
+- **A registration on the open page: missed, not there within 10 s.** One registration was tried, because the case stops
+  waiting after the first miss; the stream of the page had no answer either. It needs the stream through front-api.
+- **`POST /v1/auth/hardwareKey/selfApproval/challenge`: over the maximum, highest 507.3.** 48.6 507.3 22.7 28.1 27.1 21.3
+  28.4 25.1 27.7 24.4.
+- **`POST /v1/auth/hardwareKey/selfApproval/verify`: over the maximum, highest 745.4.** 477.1 526.6 131.0 414.7 84.8 71.2
+  66.7 745.4 100.9 450.6.
+- **`POST /v1/auth/hardwareKey/webAuthn/registration` (sent by the dashboard): within the maximum, highest 417.0.** 178.0
+  120.0 77.0 76.0 78.0 65.0 69.0 71.0 417.0 98.0.
+
+The cause of the single values over the maximum is not known. The stack ran on one core, which the DFX API, front-api, the
+database, the browser and the test shared, and it runs with the approval of a key by an admin switched off
+(`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`), while production has it on.
+
+Not measured yet, with the maximum of 500 ms, entered by DFXswiss/app#2729:
+
+- **`POST /v1/auth/hardwareKey/selfApproval/webAuthn/challenge` and `/webAuthn/verify`.** Reason: the small page stack has
+  no address the API takes an assertion of these pages from, and only the confirmation in the browser sends them. Run
+  that delivers the figures: a full-stack run outside the CI that records these times; the describe "approval of a YubiKey
+  registered on the dashboard" in `e2e-stack/specs/hardware-key.spec.ts` approves a key on this path.
+
+The volume of these measurements (`adminWithDashboardKeys` in `e2e-stack/specs/fixtures/page-visit-data.ts`) is an upper
+bound derived from the process, not a count of production. A key waits only from its registration on the dashboard until
+it is approved or revoked, and one person holds a main YubiKey and a spare, so one to three waiting keys are usual, also
+after a repeated try; the measurements use 10. The API sets no limit and reads every key the account ever had, so 10
+earlier ones (approved or revoked) are there as well. 200 approved keys of the helper, all of one other account that the
+seed makes for it, fill the table beside them.
 
 The quote a sale of the DFX Web Wallet asks for again at the confirmation (DFXswiss/app#2703): the click that pays waits
 for it, because only the DFX API says whether the confirmed offer still holds. `scripts/response-times/measure.js` times
@@ -589,13 +619,15 @@ maximum; none is exempt. The repository of the last column defines the maximum i
 line of the call in `scripts/response-times/requests.jsonl` there (the same two fields). The row here copies value and
 reason from there: a difference is a defect of the row here.
 
-Three calls below have no row in the CSV file of DFXswiss/backend; their maximum and reason stand in its
-`scripts/response-times/requests.jsonl`: `GET /v1/lnurlp/wait/:id`, `GET /v1/paymentLink/payment/wait` and
-`POST /v1/buy/personalIban`. Those of the other nine stand in `docs/response-times.csv` of the repository named.
+Four calls below have no row in the CSV file of DFXswiss/backend; their maximum and reason stand in its
+`scripts/response-times/requests.jsonl`: `GET /v1/lnurlp/wait/:id`, `GET /v1/paymentLink/payment/wait`,
+`POST /v1/buy/personalIban` and `GET /v1/auth/hardwareKey/selfApproval/wait`. Those of the other nine stand in
+`docs/response-times.csv` of the repository named.
 
 Compared on 2026-12-31 with `develop` of DFXswiss/backend at `be6feebf` and of DFXswiss/wallet-api at `0fe8f695`: every
 value and reason is the same. The call of an OpenCryptoPay payment was compared on 2027-01-01 with wallet-api at
-`d81c6465`.
+`d81c6465`, the stream of the keys to approve on 2027-01-02 with DFXswiss/backend at `d82776f5`. The maximum of that
+stream is for the whole open connection; its first event is held against 500 ms.
 
 | Call                                                                       | Maximum ms | Reason                                                                                                                                                                                                                                                          | Defined by          |
 | -------------------------------------------------------------------------- | ---------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
@@ -608,6 +640,7 @@ value and reason is the same. The call of an OpenCryptoPay payment was compared 
 | `GET /v1/paymentLink/payment` (payment link of an invoice)                 |     11,500 | held wait of 10 s for a pending payment and at most 1 s to the last poll (createPayRequest in payment-link.service.ts) plus the default for the answer                                                                                                          | DFXswiss/backend    |
 | `GET /v1/plp` (the short form of the same call, from a link that holds it) |     11,500 | held wait of 10 s for a pending payment and at most 1 s to the last poll (createPayRequest in payment-link.service.ts) plus the default for the answer                                                                                                          | DFXswiss/backend    |
 | `POST /v1/buy/personalIban` (`/buy/personal-iban`)                         |     31,500 | waits at most 30 s for the answer of the worker and at most 1 s to the last poll (ANSWER_TIMEOUT_MS in worker-command.service.ts) plus the default for the answer                                                                                               | DFXswiss/backend    |
+| `GET /v1/auth/hardwareKey/selfApproval/wait` (`/hardware-key/approve`)     |    600,500 | open connection of at most 600 s that carries the list of the hardware keys to approve (APPROVAL_WAIT_MAX_MS in hardware-key.controller.ts) plus the default for the answer                                                                                     | DFXswiss/backend    |
 | `GET /v1/wallet/lnurl/lookups/:id` (Spark wallet)                          |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the result of the lookup; 500 ms for its own work                                                                                                                                              | DFXswiss/wallet-api |
 | `GET /v1/wallet/open-crypto-pay/payments/:id` (OpenCryptoPay)              |     20,500 | long poll: waits on purpose up to waitSeconds (at most 20 s) for the sync service; 500 ms for its own work                                                                                                                                                      | DFXswiss/wallet-api |
 | `GET /v1/wallet/spark/sign-requests` (Spark wallet)                        |     25,500 | long poll: waits on purpose up to waitSeconds (at most 25 s) for a sign request; 500 ms for its own work                                                                                                                                                        | DFXswiss/wallet-api |
