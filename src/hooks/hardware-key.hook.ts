@@ -1,5 +1,6 @@
 import { useApi } from '@dfx.swiss/react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { readSelfApprovals } from 'src/util/hardware-key-approval-list';
 import type {
   HardwareKeyWebAuthnAssertion,
   HardwareKeyWebAuthnLoginOptions,
@@ -43,6 +44,8 @@ export enum HardwareKeyErrorCode {
   // only after the approval
   APPROVAL_PENDING = 'HardwareKeyApprovalPending',
   SELF_APPROVAL = 'HardwareKeySelfApproval', // an admin cannot approve a key of their own account
+  NOT_FOUND = 'HardwareKeyNotFound', // no key with this id (on the self-approval routes: of this account)
+  SELF_APPROVAL_NOT_ALLOWED = 'HardwareKeySelfApprovalNotAllowed', // an admin has to approve this key instead
 }
 
 // The paths on which an account has an active key: Piv (the local helper, the CLI) and WebAuthn (browser touch)
@@ -66,11 +69,26 @@ export interface HardwareKeyStatus {
   // position per environment): while it is on, a key signs in only after an admin approved it. The app has no switch of
   // its own for it; an API without the switch does not send the field
   approvalRequired?: boolean;
+  // the API lets staff approve a key of their own account that they registered on the dashboard, with a key that counts
+  // already. Read it with offersSelfApproval only; an API without these routes does not send the field
+  keySelfApproval?: boolean;
   keyState: HardwareKeyState;
   fingerprint?: string;
   proven: boolean;
   paths: HardwareKeyPath[];
   nextStep: HardwareKeyNextStep;
+}
+
+// The API offers the self-approval only when it says exactly so: an absent, false or malformed field, and a status that
+// is none, mean that it does not.
+export const offersSelfApproval = (status: HardwareKeyStatus | null | undefined): boolean =>
+  status?.keySelfApproval === true;
+
+// One key of the account that waits for the self-approval. The dashboard shows the same code after the registration.
+export interface HardwareKeySelfApproval {
+  id: number;
+  comparisonCode: string;
+  created: string;
 }
 
 export interface HardwareKeyChallenge {
@@ -202,6 +220,73 @@ export function useHardwareKeyAuth(): {
     }),
     [call],
   );
+}
+
+// The self-approval of a key registered on the dashboard (/hardware-key/approve). The API serves the routes only while
+// its status offers them (offersSelfApproval), and only to a session proven with a key that counts.
+export function useHardwareKeySelfApproval(): {
+  getSelfApprovals: () => Promise<HardwareKeySelfApproval[]>;
+  createSelfApprovalChallenge: (keyId: number) => Promise<HardwareKeyChallenge>;
+  verifySelfApproval: (dto: { keyId: number; challenge: string; signature: string }) => Promise<HardwareKey>;
+  createSelfApprovalWebAuthnOptions: (keyId: number) => Promise<HardwareKeyWebAuthnLoginOptions>;
+  verifySelfApprovalWebAuthn: (
+    dto: HardwareKeyWebAuthnAssertion & { keyId: number; challenge: string },
+  ) => Promise<HardwareKey>;
+} {
+  const { call } = useApi();
+
+  return useMemo(() => {
+    const post = <T>(path: string, data: unknown) =>
+      call<T>({ url: `auth/hardwareKey/selfApproval/${path}`, method: 'POST', data, skipAuthHandling: true });
+
+    return {
+      // an answer that is no list of waiting keys is an error, never an empty list
+      getSelfApprovals: async () => {
+        const answer = await call<unknown>({
+          url: 'auth/hardwareKey/selfApproval',
+          method: 'GET',
+          skipAuthHandling: true,
+        });
+        const keys = readSelfApprovals(answer);
+        if (!keys) throw new Error('The API answered no list of waiting keys');
+        return keys;
+      },
+      createSelfApprovalChallenge: (keyId) => post<HardwareKeyChallenge>('challenge', { keyId }),
+      verifySelfApproval: (dto) => post<HardwareKey>('verify', dto),
+      createSelfApprovalWebAuthnOptions: (keyId) =>
+        post<HardwareKeyWebAuthnLoginOptions>('webAuthn/challenge', { keyId }),
+      verifySelfApprovalWebAuthn: (dto) => post<HardwareKey>('webAuthn/verify', dto),
+    };
+  }, [call]);
+}
+
+// Whether the API offers the self-approval to the session of this token: the menu entry of /hardware-key/approve. Fails
+// closed: no token, no answer yet, a failed request or an answer without the exact signal means no. Every change of the
+// token starts a new generation, also the return to an earlier token, and an answer counts only for the generation it was
+// asked in.
+export function useSelfApprovalOffered(token: string | undefined): boolean {
+  const { getStatus } = useHardwareKeyAuth();
+  // the API client may be new in every render: only another token asks again
+  const latestGetStatus = useRef(getStatus);
+  latestGetStatus.current = getStatus;
+  const asked = useRef({ token, generation: 0 });
+  if (asked.current.token !== token) asked.current = { token, generation: asked.current.generation + 1 };
+  const { generation } = asked.current;
+  const [offeredIn, setOfferedIn] = useState<number>();
+
+  useEffect(() => {
+    if (!token) return;
+    let isCurrent = true;
+    latestGetStatus
+      .current()
+      .then((status) => isCurrent && setOfferedIn(offersSelfApproval(status) ? generation : undefined))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [token, generation]);
+
+  return token != null && offeredIn === generation;
 }
 
 // The administration of the keys (Admin, with a proven session).
