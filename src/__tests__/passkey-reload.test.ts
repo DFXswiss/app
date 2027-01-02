@@ -3785,33 +3785,79 @@ describe('passkey-reload', () => {
     describe('a sign-in while work of an earlier session is still in the queue', () => {
       const marker = () => window.localStorage.getItem(RELOAD_MARKER);
       const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
-      const signedIn = (n: string) => prfSession(jwt({ exp: Math.floor(Date.now() / 1000) + 1800, n }));
+      // A sign-in of the run's kind: a password wallet asks for no reload secret, so no case waits for one.
+      const signedIn = (n: string, as: typeof kind = kind): OpenPasskey => {
+        const session = prfSession(jwt({ exp: Math.floor(Date.now() / 1000) + 1800, n }));
+        if (as === 'PRF') return session;
+        return { ...session, password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']> };
+      };
 
-      // Holds the reload secret of `session`, so its keep waits in the queue once the work before it is done.
-      function holdSecretOf(session: OpenPasskey): () => void {
-        let answer: (value: unknown) => void = () => undefined;
-        const held = pending(
-          (resolve) => (answer = resolve),
-          (resolve) => resolve({ secret: SECRET }),
+      // Holds one answer of the store: `reached` once the page asks for it, `release` lets it go on.
+      function hold(): { wait: () => Promise<void>; reached: () => boolean; release: () => void } {
+        let release: () => void = () => undefined;
+        let isReached = false;
+        const held = pending<void>(
+          (resolve) => (release = resolve),
+          (resolve) => resolve(),
         );
+        const wait = () => {
+          isReached = true;
+          return held;
+        };
+        return { wait, reached: () => isReached, release: () => release() };
+      }
+
+      // Holds the removal of `name` from the store.
+      function holdDelete(name: string): ReturnType<typeof hold> {
+        const held = hold();
+        mockStore.delete.mockImplementation(async (namespace: string, key: string) => {
+          if (`${namespace}/${key}` === name) await held.wait();
+          mockStoreData.delete(`${namespace}/${key}`);
+        });
+        return held;
+      }
+
+      // Holds the write of the entry of `session`: its keep reached it, so the work before it is done.
+      function holdEntryOf(session: OpenPasskey): ReturnType<typeof hold> {
+        const held = hold();
+        mockStore.set.mockImplementation(async (namespace: string, key: string, value: unknown) => {
+          if ((value as { token?: unknown }).token === session.token) await held.wait();
+          mockStoreData.set(`${namespace}/${key}`, value);
+        });
+        return held;
+      }
+
+      // wallet-api gives no reload secret for `session`, so its keep removes the stored entry and writes none.
+      const refuseSecretOf = (session: OpenPasskey) =>
         mockReloadSecret.mockImplementation((token: string) =>
-          token === session.token ? held : Promise.reject(new Error('offline')),
+          token === session.token ? Promise.reject(new Error('offline')) : Promise.resolve({ secret: SECRET }),
         );
-        return () => answer({ secret: SECRET });
+
+      // What a sign-in in another tab writes at once, as this page sees it: the marker and the time of activity.
+      function otherTabSignsIn(end: number): [string, string] {
+        const time = String(Date.now() + 1);
+        window.localStorage.setItem(RELOAD_MARKER, String(end));
+        window.localStorage.setItem(RELOAD_ACTIVE, time);
+        return [String(end), time];
       }
 
       // The marker and the time of `session` stay after the earlier work, and its entry is then kept with both.
-      async function keepsBoth(session: OpenPasskey, kept: Promise<void>, release: () => void): Promise<void> {
+      async function keepsBoth(
+        session: OpenPasskey,
+        kept: Promise<void>,
+        write: ReturnType<typeof hold>,
+      ): Promise<void> {
         const [end, time] = [marker(), active()];
         expect(end).not.toBeNull();
         expect(time).not.toBeNull();
-        await settle(() => mockReloadSecret.mock.calls.some(([token]) => token === session.token));
-        expect(mockReloadSecret).toHaveBeenCalledWith(session.token);
+        await settle(write.reached);
+        expect(write.reached()).toBe(true);
         expect(stored()).toBeUndefined();
         expect([marker(), active()]).toEqual([end, time]);
-        release();
+        write.release();
         await kept;
         expect(stored()?.token).toBe(session.token);
+        expect(stored()?.password).toBe(session.password ? true : undefined);
         expect([marker(), active()]).toEqual([String(stored()?.expiresAt), time]);
       }
 
@@ -3851,10 +3897,10 @@ describe('passkey-reload', () => {
         onOpen.passkeyOnOpen.mockReturnValue(false);
         const remove = await leaveEntry();
         const session = signedIn('after');
-        const release = holdSecretOf(session);
+        const write = holdEntryOf(session);
         expect(stored()).toBeDefined();
         remove();
-        await keepsBoth(session, keepOpenPasskey(session), release);
+        await keepsBoth(session, keepOpenPasskey(session), write);
       });
 
       it.each([false, true])(
@@ -3862,29 +3908,118 @@ describe('passkey-reload', () => {
         async (switchOn) => {
           onOpen.passkeyOnOpen.mockReturnValue(switchOn);
           const session = signedIn('after');
-          const release = holdSecretOf(session);
-          let goOn: () => void = () => undefined;
-          let removing = false;
-          const held = pending<void>(
-            (resolve) => (goOn = resolve),
-            (resolve) => resolve(),
-          );
-          mockStore.delete.mockImplementation(async (namespace: string, key: string) => {
-            if (`${namespace}/${key}` === ENTRY) {
-              removing = true;
-              await held;
-            }
-            mockStoreData.delete(`${namespace}/${key}`);
-          });
-          // wallet-api answers no secret for the first session, so its keep removes the entry; that removal is held.
-          void keepOpenPasskey(signedIn('before'));
-          await settle(() => removing);
-          expect(removing).toBe(true);
+          const write = holdEntryOf(session);
+          const before = signedIn('before', 'PRF');
+          refuseSecretOf(before);
+          const removal = holdDelete(ENTRY);
+          void keepOpenPasskey(before);
+          await settle(removal.reached);
+          expect(removal.reached()).toBe(true);
           const kept = keepOpenPasskey(session);
-          goOn();
-          await keepsBoth(session, kept, release);
+          removal.release();
+          await keepsBoth(session, kept, write);
         },
       );
+
+      it.each([false, true])(
+        'a keep without a reload secret leaves the marker and the time another tab set meanwhile (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const before = signedIn('before', 'PRF');
+          refuseSecretOf(before);
+          const removal = holdDelete(ENTRY);
+          const kept = keepOpenPasskey(before);
+          await settle(removal.reached);
+          expect(removal.reached()).toBe(true);
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          removal.release();
+          await kept;
+          expect([marker(), active()]).toEqual(other);
+        },
+      );
+
+      // The entry is gone and its display copy is being removed when the other tab signs in, with the same end as the
+      // session that was locked here: this page cleared its own marker at the lock, so the one it finds is the other's.
+      it.each([false, true])(
+        'the lock leaves the marker and the time another tab set meanwhile, also with the same end (switch on: %s)',
+        async (switchOn) => {
+          onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+          const session = signedIn('locked');
+          await keepOpenPasskey(session);
+          const end = Number(marker());
+          const removal = holdDelete(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`);
+          const locked = forgetOpenPasskey(session.token);
+          expect([marker(), stored()?.token]).toEqual([null, session.token]);
+          await settle(removal.reached);
+          expect(removal.reached()).toBe(true);
+          expect(stored()).toBeUndefined();
+          const other = otherTabSignsIn(end);
+          removal.release();
+          await locked;
+          expect([marker(), active()]).toEqual(other);
+        },
+      );
+
+      it('with the switch off, the removal of an ended entry leaves the marker and the time another tab set', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('ended', Date.now() - 1000);
+        const removal = holdDelete(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`);
+        start();
+        await settle(removal.reached);
+        expect(removal.reached()).toBe(true);
+        const other = otherTabSignsIn(Date.now() + 1_900_000);
+        removal.release();
+        await sweepDisplay();
+        expect(stored()).toBeUndefined();
+        expect([marker(), active()]).toEqual(other);
+      });
+
+      // A keep whose store write failed gives its marker up (Invariant C) after it read the store once more. That read is
+      // held here, and a sign-in comes meanwhile.
+      describe('while a keep whose write failed reads the store again', () => {
+        async function failedKeep(session: OpenPasskey): Promise<{ kept: Promise<void>; read: ReturnType<typeof hold> }> {
+          const read = hold();
+          let hasFailed = false;
+          mockStore.set.mockImplementation(async () => {
+            hasFailed = true;
+            throw new Error('quota');
+          });
+          mockStore.get.mockImplementation(async (namespace: string, key: string) => {
+            if (hasFailed && !read.reached()) await read.wait();
+            return mockStoreData.get(`${namespace}/${key}`);
+          });
+          const kept = keepOpenPasskey(session);
+          await settle(read.reached);
+          expect(read.reached()).toBe(true);
+          return { kept, read };
+        }
+
+        it('a lock and a sign-in on this page keep the marker and the time of that sign-in', async () => {
+          const before = signedIn('before');
+          const { read } = await failedKeep(before);
+          void forgetOpenPasskey(before.token);
+          const session = signedIn('after');
+          const write = holdEntryOf(session);
+          const kept = keepOpenPasskey(session);
+          read.release();
+          await keepsBoth(session, kept, write);
+        });
+
+        it('a sign-in in another tab keeps its marker and its time', async () => {
+          const { kept, read } = await failedKeep(signedIn('before'));
+          const other = otherTabSignsIn(Date.now() + 1_900_000);
+          read.release();
+          await kept;
+          expect([marker(), active()]).toEqual(other);
+        });
+
+        it('without a sign-in the marker and the time go', async () => {
+          const { kept, read } = await failedKeep(signedIn('before'));
+          read.release();
+          await kept;
+          expect([marker(), active()]).toEqual([null, null]);
+        });
+      });
     });
 
     describe('while it is off', () => {
