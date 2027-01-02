@@ -633,6 +633,24 @@ describe('PaymentLinkProvider', () => {
 
       await waitFor(() => expect(context.current().error).toBe(message));
     });
+
+    // The pay request is no pure read: the API writes a new quote with every call (and the first call of an invoice
+    // link creates the payment). So the page never sends it again by itself after a failed answer.
+    it.each([503, 0])(
+      'asks for the pay request exactly once after a failed answer with the status %s',
+      async (statusCode) => {
+        mockStoreGet.mockReturnValue(STORED_URL);
+        mockFetchJson.mockRejectedValue({ statusCode, message: 'Service Unavailable' });
+
+        const context = renderProvider();
+
+        await waitFor(() => expect(context.current().error).toBe('Service Unavailable'));
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        });
+        expect(mockFetchJson).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('waiting for the payment', () => {
