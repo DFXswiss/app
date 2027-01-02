@@ -407,12 +407,15 @@
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
+        "passkey-read-again",
         "passkey-receive-ask",
         "passkey-receive-code",
+        "passkey-swap",
         "passkey-tx-detail",
         "passkey-wallet",
         "wallet-buy",
-        "wallet-sell"
+        "wallet-sell",
+        "wallet-swap"
       ]
     },
     {
@@ -582,7 +585,12 @@
     {
       "name": "e2e/lightning",
       "topics": ["passkey lightning"],
-      "files": ["passkey-open-crypto-pay.spec.ts", "pl-lightning-address.spec.ts", "spark-lightning.spec.ts"]
+      "files": [
+        "passkey-open-crypto-pay.spec.ts",
+        "passkey-swap.spec.ts",
+        "pl-lightning-address.spec.ts",
+        "spark-lightning.spec.ts"
+      ]
     },
     {
       "name": "e2e/master data",
@@ -948,7 +956,8 @@
         "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts",
         "wallet-glass-look.spec.ts",
-        "wallet-sell-flow.spec.ts"
+        "wallet-sell-flow.spec.ts",
+        "wallet-swap-flow.spec.ts"
       ]
     },
     {

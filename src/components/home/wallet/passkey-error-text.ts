@@ -7,6 +7,10 @@ import type { WalletSparkSendSwapErrorCode } from '@dfx.swiss/core';
 
 export const PASSKEY_ERROR_FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
 
+// The DFX API's code (409) for a sign-in address that belongs to another DFX account than the one it should join. The
+// page of the swap has a state of its own for it (swapRequestFailure), so it has no text here.
+export const SWAP_ADDRESS_TAKEN = 'ADDRESS_LINKED_TO_OTHER_ACCOUNT';
+
 export const PASSKEY_ERROR_UNREACHABLE =
   'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
 export const PASSKEY_ERROR_SYNCING = 'The data is being updated. Please try again in a minute.';
@@ -662,6 +666,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
   // stored, so the general sentence shows and the code goes to the diagnostic.
   SaleInvalid: null,
+  // The same for the `swap` of a payment to DFX (wallet-api feature dfxSwap): nothing was stored or sent. The page of the
+  // swap says that nothing was sent.
+  SwapInvalid: null,
+  // Listed by @dfx.swiss/core 2.0.0-beta.15 to beta.21: the details of one asset, which the app does not offer yet, so
+  // the general sentence shows and the code goes to the diagnostic. The key proofs of a wallet of own keys
+  // (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid, ProofRateLimited) have their own texts
+  // above, with the wallets of own keys.
+  AssetNotFound: null,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
   // wallet-api#176: no confirmation key of the e-mail account yet; the wallet client signs the account in again and
@@ -747,19 +759,15 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   OpenCryptoPayRateLimited: PASSKEY_ERROR_LOOKUP_RATE_LIMITED,
   // Listed by @dfx.swiss/core since 2.0.0-beta.43. The EVM networks: another payment of the address took the nonce, nothing
   // was sent, and it has to be prepared again (409). The others name a request the app built wrongly or an address
-  // wallet-api has not stored: nothing the person can fix.
+  // wallet-api has not stored: nothing the person can fix. `SwapInvalid`, `AssetNotFound` and the key proofs of a wallet
+  // of own keys, which that version lists too, stand above.
   NonceTaken: PASSKEY_ERROR_NOT_SENT,
   EvmNetworkUnknown: null,
   AddressNotRegistered: null,
   AssetUnsupported: null,
-  // The price, chart and position of one asset: no asset with this key is listed, or it has no price source. The page of
-  // an asset (passkey-asset-details.tsx) reads AssetNotFound itself and shows its own sentence.
-  AssetNotFound: null,
+  // The price, chart and position of one asset: it has no price source. The page of an asset (passkey-asset-details.tsx)
+  // reads AssetNotFound, which stands above, itself and shows its own sentence.
   AssetWithoutPrice: null,
-  // A `swap` of a prepare that wallet-api refuses, as SaleInvalid for a `sale`.
-  SwapInvalid: null,
-  // The key proofs of a wallet of own keys (ProofRequired, SecondProofRequired, KeyFingerprintRepeated, ProofInvalid,
-  // ProofRateLimited) have their own texts above, with the wallets of own keys.
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

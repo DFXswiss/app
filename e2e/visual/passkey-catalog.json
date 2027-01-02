@@ -12,6 +12,7 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "wallet-buy-flow.spec.ts",
+    "wallet-swap-flow.spec.ts",
     "passkey-new-entry.spec.ts",
     "passkey-payment-open.spec.ts",
     "passkey-expert-mode.spec.ts",
@@ -29,6 +30,7 @@
     "/wallet/send/address": "desk-send-manual-empty",
     "/wallet/send/choice": "choice-send-phone",
     "/wallet/sell": "trade-sell-dfx-error",
+    "/wallet/swap": "wallet-swap-form",
     "/wallet/ultra": "ultra-intro",
     "/wallet/wallets": "wallets-list",
     "/wallet/words": "words-warnings",
@@ -5749,6 +5751,120 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-1280",
       "description": "Step 2 after the confirmation failed, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-swap-entry",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-entry-390",
+      "description": "The entry Swap on the home of the wallet, shown only while wallet-api names a pair (feature dfxSwap)"
+    },
+    {
+      "id": "wallet-swap-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-empty-390",
+      "description": "/wallet/swap without an amount: both assets with their network, the Bitcoin balance, the main button disabled"
+    },
+    {
+      "id": "wallet-swap-form",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-390",
+      "description": "/wallet/swap with an offer: the amount given, the amount received, the exchange rate"
+    },
+    {
+      "id": "wallet-swap-form-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-320",
+      "description": "/wallet/swap with an offer, 320 × 568"
+    },
+    {
+      "id": "wallet-swap-form-fees",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-fees-390",
+      "description": "/wallet/swap with an offer and its fees open"
+    },
+    {
+      "id": "wallet-swap-form-fees-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-form-fees-1280",
+      "description": "/wallet/swap with an offer and its fees open, 1280 × 720"
+    },
+    {
+      "id": "wallet-swap-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-loading-390",
+      "description": "/wallet/swap while the offer loads"
+    },
+    {
+      "id": "wallet-swap-min",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-min-390",
+      "description": "/wallet/swap with an amount below the minimum the DFX API names"
+    },
+    {
+      "id": "wallet-swap-over",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-over-390",
+      "description": "/wallet/swap with an amount above the balance"
+    },
+    {
+      "id": "wallet-swap-kyc",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-kyc-390",
+      "description": "/wallet/swap when the account must be verified first, with the way to the wallet's verification"
+    },
+    {
+      "id": "wallet-swap-limit",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-limit-390",
+      "description": "/wallet/swap above the trading limit of the account"
+    },
+    {
+      "id": "wallet-swap-dfx",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-dfx-390",
+      "description": "/wallet/swap when DFX could not be reached: Try again as the main button"
+    },
+    {
+      "id": "wallet-swap-refused",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-refused-390",
+      "description": "/wallet/swap when DFX makes no offer for this swap"
+    },
+    {
+      "id": "wallet-swap-expired",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-expired-390",
+      "description": "/wallet/swap after the offer ran out: New offer as the main button"
+    },
+    {
+      "id": "wallet-swap-review",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-review-390",
+      "description": "Check the swap: what it sends, what it gives, the rate and every fee"
+    },
+    {
+      "id": "wallet-swap-review-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-review-320",
+      "description": "Check the swap, 320 × 568"
+    },
+    {
+      "id": "wallet-swap-done",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-done-390",
+      "description": "The result of a swap: Sent to DFX, with what comes into the wallet and the way to the history"
+    },
+    {
+      "id": "wallet-swap-done-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-done-1280",
+      "description": "The result of a swap, 1280 × 720"
+    },
+    {
+      "id": "wallet-swap-send-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-swap-flow.spec.ts-wallet-swap-send-error-390",
+      "description": "Check the swap after a payment wallet-api refused"
     },
     {
       "id": "expert-desk-settings-off",

@@ -65,6 +65,8 @@ export function subscribeLiveVersion(listener: () => void): () => void {
 
 // Whether the current live version comes from the safety poll alone.
 let livePolled = false;
+// The live version the safety poll raised alone (no event, no `ready`, no focus stood behind it), if the newest is one.
+let safetyVersion: number | undefined;
 
 // Counts the live versions that may concern Waystone.
 let waystoneVersion = 0;
@@ -73,12 +75,14 @@ let waystonePushed = false;
 
 /**
  * Raises the live version at once: every screen of the open wallet loads its data again, Waystone only where the refresh
- * may concern it (`waystone`). `polled`: only the 60 s load asked for it, which the screens of `usePushedVersion` leave
- * out. `pushed`: an event that may concern Waystone is among what asked for it.
+ * may concern it (`waystone`). `polled`: only the safety poll, the 60 s load, asked for it (the stream is down): the
+ * screens of `usePushedVersion` leave it out, and a change a screen finds with it is one the event path did not deliver.
+ * `pushed`: an event that may concern Waystone is among what asked for it.
  */
 export function publishLiveVersion(polled = false, waystone = true, pushed = !polled): void {
   livePolled = polled;
   liveVersion += 1;
+  safetyVersion = polled ? liveVersion : undefined;
   if (waystone) {
     waystoneVersion += 1;
     waystonePushed = pushed;
@@ -90,6 +94,17 @@ export function publishLiveVersion(polled = false, waystone = true, pushed = !po
 /** Raised as the live version, except by events whose kinds all never concern Waystone (KINDS_WITHOUT_WAYSTONE). */
 export function getWaystoneVersion(): number {
   return waystoneVersion;
+}
+
+/**
+ * A screen read its data again for the live version `version` and found it changed. When only the safety poll raised
+ * that version, the change is an event the event path lost, and it is logged as that defect (CONTRIBUTING.md, hard rule
+ * on events, point 6). `what` names the kind of data, never a value of the wallet. For a screen that compares the data
+ * itself; noteNews below does the comparison too.
+ */
+export function noteLiveChange(version: number, what: string): void {
+  if (safetyVersion !== version) return;
+  console.error(`The safety poll of the open wallet found a change its event stream did not deliver: ${what}.`);
 }
 
 /** Whether the current live version comes from the safety poll alone: news a load finds then was announced by no event. */
@@ -435,7 +450,8 @@ function createLiveUpdates(token: string, stream: boolean): LiveUpdates {
     pollTimer = undefined;
   }
 
-  // The safety poll, only while the stream is down.
+  // The safety poll, only while the stream is down. The version it raises is marked (publishLiveVersion), so a screen
+  // that finds a change with it logs the lost event (noteLiveChange).
   function startPoll(): void {
     if (pollTimer !== undefined) return;
     pollTimer = setInterval(() => load(true, true, false), LIVE_FALLBACK_POLL_MS);
