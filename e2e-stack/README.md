@@ -351,7 +351,7 @@ so:
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
   `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
-  the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
+  `specs/passkey-asset-details.spec.ts`, the Bitcoin case of `specs/passkey-open-crypto-pay.spec.ts`,
   `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
   `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
 - the three onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
@@ -875,8 +875,9 @@ npm ci --ignore-scripts
 node scripts/response-times/measure.js /buy
 ```
 
-`/realunit/insights` needs a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for lack of memory, and
-the page is not measured. Put `taskset -c 0` before the command there, so the page still gets one core like every other.
+`/realunit/insights` and `/wallet/ultra` need a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for
+lack of memory, and the page is not measured. Measure any other page whose run ends with `Killed` there as well. Put
+`taskset -c 0` before the command there, so the page still gets one core like every other.
 
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
 afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api

@@ -39,6 +39,11 @@
     <link rel="apple-touch-icon" href="%REACT_APP_PUBLIC_URL%/icons/apple-touch-icon.png" />
     <link rel="manifest" href="%REACT_APP_PUBLIC_URL%/manifest.json" />
     <title>DFX.swiss | Buy & Sell directly into your wallet</title>
+    <!--
+      Loads the page again when the main script or style of the build does not load (right after a deployment).
+      It has to run before the build's own tags, which follow it: no defer, no async.
+    -->
+    <script src="/boot-recovery.js"></script>
     <style>
       .loader-container {
         display: flex;
