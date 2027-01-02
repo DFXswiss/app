@@ -278,7 +278,7 @@
     {
       "name": "jest/kyc",
       "topics": ["kyc capability"],
-      "tests": ["customer-kyc", "kyc-", "tax-residence", "wallet-kyc"]
+      "tests": ["customer-kyc", "customer-user", "kyc-", "tax-residence", "wallet-kyc"]
     },
     {
       "name": "jest/navigation and layout",
@@ -319,7 +319,7 @@
         "wallet-api-planners"
       ]
     },
-    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-spark"] },
+    { "name": "jest/passkey lightning", "tests": ["passkey-lightning", "passkey-open-crypto-pay", "passkey-spark"] },
     {
       "name": "jest/passkey networks",
       "tests": [
@@ -339,7 +339,6 @@
         "passkey-bitcoin",
         "passkey-confirm-host",
         "passkey-lnurl",
-        "passkey-open-crypto-pay",
         "passkey-outgoing",
         "passkey-payment",
         "passkey-qr-decoder",
@@ -947,6 +946,11 @@
         "wallet-sell-flow.spec.ts",
         "wallet-swap-flow.spec.ts"
       ]
+    },
+    {
+      "name": "visual/passkey own keys",
+      "topics": ["wallet connections"],
+      "files": ["passkey-own-keys.spec.ts"]
     },
     {
       "name": "visual/passkey wallet states",

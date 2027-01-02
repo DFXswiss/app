@@ -7,6 +7,7 @@ import {
   type WalletOpenCryptoPayPayment,
   type WalletSessionReloadSecret,
   type WalletSubmitConfirmation,
+  type WalletUltraDescriptorProof,
 } from '@dfx.swiss/core';
 import {
   BitcoinSend,
@@ -24,6 +25,7 @@ import {
   KeyRing,
   LIGHTNING_ADDRESS_DOMAINS,
   lightningAddressOf,
+  MultisigSend,
   openCryptoPayRecoveryApi,
   openCryptoPaySendApi,
   openCryptoPaySendParams,
@@ -72,7 +74,14 @@ import {
   type LightningAddressState,
 } from './passkey-lightning-address';
 import { forgetWalletCurrency } from './passkey-price';
-import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import { isOnline } from './passkey-offline';
+import {
+  getOpenPasskey,
+  sameSession,
+  subscribeOpenPasskey,
+  updateOpenPasskey,
+  type OpenPasskey,
+} from './passkey-session';
 import {
   confirmTransactionWithPasskey,
   forgetTransactionConfirmationState,
@@ -173,6 +182,23 @@ function otherAccountRefusal(): Error {
 // both.
 export const PASSWORD_CONFIRMATION_UNAVAILABLE =
   'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
+
+// The send of a 2-of-3 multisig wallet of own keys (/wallet/ultra), with the gate of either session kind.
+export type WalletMultisigSend = MultisigSend<WalletSubmitConfirmation>;
+
+// One payment of such a wallet. A BitBox02 keeps a request on its screen for as long as it likes, so this send holds no
+// lock off: `ended` aborts and the send rejects at once with `sign-check-refused` when its session ends, when the browser
+// goes offline or on `end()`. `release` stops following the session once the payment is over.
+export interface MultisigPayment {
+  sender: WalletMultisigSend;
+  ended: AbortSignal;
+  // Whether the lock, a sign-out or the lost internet ended this send, and not the view that called `end()`.
+  readonly closed: boolean;
+  // Whether its session is open and the browser online now: `ended` stops what runs, and a retry begins after it.
+  readonly open: boolean;
+  end(): void;
+  release(): void;
+}
 
 function passwordConfirmationUnavailable(): Error {
   return new Error(PASSWORD_CONFIRMATION_UNAVAILABLE);
@@ -355,10 +381,66 @@ const MUTINYNET_UNAVAILABLE: readonly string[] = [
 // its back/forward cache, or the idle lock during a cancellation), signed out, or another session opened. That is what
 // this device knows without a request and without deciding anything of wallet-api's: the check answers `true` only
 // while the session the send was built for is still the open one of this tab and the key ring that signs is not wiped.
-// Whether the prepare itself expired or changed the package checks on its own (`prepare-expired`, `prepare-changed`), and
-// whether wallet-api still takes the payment wallet-api decides at submit.
+// Whether the prepare changed the package checks on its own (`prepare-changed`), and whether the payment can still be sent
+// wallet-api decides, never this device's clock: a prepared payment has no time limit.
 function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck {
   return () => !keys.wiped && sameSession(getOpenPasskey(), session);
+}
+
+// The prepared payment of a second confirmation that was declined or failed (`confirmation-failed` of
+// DFXswiss/packages#451): wallet-api refused the first confirmation, for example because it ran out during the
+// signature, and the package asked once more. Nothing was sent, and unlike after a declined first confirmation the
+// package keeps the signed payment. Undefined for every other failure, above all for an unknown outcome.
+function unconfirmedPrepareId(error: unknown): string | undefined {
+  const failure = error as { code?: unknown; prepared?: { prepare?: { prepareId?: unknown } } } | null | undefined;
+  const prepareId = failure?.code === 'confirmation-failed' ? failure.prepared?.prepare?.prepareId : undefined;
+  return typeof prepareId === 'string' ? prepareId : undefined;
+}
+
+type PreparedReview = { prepare: { prepareId: string } };
+
+// The package also keeps a payment that wallet-api refused before the signature with a refusal that passes: 409
+// `PaymentUnresolved` (another payment of the account is still being sent) and 409 `AccountSyncPending` (an address of
+// this payment is not synced yet). A submit that failed has a code of its own, so nothing signed is released here.
+// `shown` is the payment the review showed: the `prepareId` of `PaymentUnresolved` names the other payment, which must
+// never be released.
+const KEPT_BEFORE_SIGNATURE: unknown[] = ['PaymentUnresolved', 'AccountSyncPending'];
+
+function keptPrepareId(error: unknown, shown: PreparedReview | undefined): string | undefined {
+  return KEPT_BEFORE_SIGNATURE.includes((error as { code?: unknown } | null | undefined)?.code)
+    ? shown?.prepare.prepareId
+    : undefined;
+}
+
+type ReviewedPayment = (
+  what: unknown,
+  confirm: (prepared: PreparedReview) => unknown,
+  ...options: unknown[]
+) => Promise<unknown>;
+
+// Gives such a payment up, so a declined confirmation ends the same way whether it was the first or the second, and no
+// unsigned payment stays prepared behind a page that ended it: the payment is released on wallet-api, its coins are
+// free, and the person starts over. A release that fails changes nothing for the person: the payment is never submitted,
+// and the next prepare takes its place.
+function giveUpUnsent(send: WalletBitcoinSend): void {
+  const methods = send as unknown as Record<string, ReviewedPayment>;
+  for (const name of ['send', 'cancelPayment', 'speedUp']) {
+    const run = methods[name];
+    methods[name] = async (what, confirm, ...options) => {
+      let shown: PreparedReview | undefined;
+      const review = (prepared: PreparedReview) => {
+        shown = prepared;
+        return confirm(prepared);
+      };
+      try {
+        return await run.call(send, what, review, ...options);
+      } catch (error) {
+        const prepareId = unconfirmedPrepareId(error) ?? keptPrepareId(error, shown);
+        if (prepareId !== undefined) await send.cancel(prepareId).catch(() => undefined);
+        throw error;
+      }
+    };
+  }
 }
 
 export function createWalletClient() {
@@ -410,6 +492,7 @@ export function createWalletClient() {
       : new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
+  const ultraBlockchain = bitcoinBlockchain(bitcoinNetwork);
 
   // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is built and
   // no request of it is sent. Keys and recovery words are encrypted with the session's slot key in memory only: the PRF
@@ -505,6 +588,7 @@ export function createWalletClient() {
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
+    giveUpUnsent(send);
     return send;
   }
 
@@ -521,6 +605,61 @@ export function createWalletClient() {
     if (!wallets) return;
     updateOpenPasskey(session, { wallets, walletsWithoutKey: false });
     previous.wipe();
+  }
+
+  // The send of a 2-of-3 wallet of own keys. It carries the gate of every send and the app's check before each signature
+  // (the open session, a key ring that is not wiped, the internet), and reads a refused submit as gatedSend does.
+  function multisigSend(session: OpenPasskey): MultisigPayment {
+    const open = () => sameSession(getOpenPasskey(), session) && session.keys?.wiped !== true && isOnline();
+    const sender = new MultisigSend<WalletSubmitConfirmation>({
+      api,
+      token: session.token,
+      bitcoinNetwork,
+      gate: { env },
+      ...transactionGate(session),
+      beforeSign: open,
+    });
+    const submit = sender.submit.bind(sender);
+    sender.submit = async (...args: Parameters<WalletMultisigSend['submit']>) => {
+      try {
+        return await submit(...args);
+      } catch (error) {
+        const refusal = (error as { refusal?: { code?: unknown } } | null)?.refusal;
+        if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
+        if (session.email) markPasswordConfirmation(error);
+        throw error;
+      }
+    };
+    const ended = new AbortController();
+    let closed = false;
+    const end = (gone = false) => {
+      // The first end counts. A view that goes with the session can call it before this send heard of the lock.
+      if (!ended.signal.aborted) closed = gone || !open();
+      ended.abort();
+      sender.end();
+    };
+    const follow = () => {
+      if (!open()) end();
+    };
+    const unsubscribe = subscribeOpenPasskey(follow);
+    const offline = () => end(true);
+    window.addEventListener('offline', offline);
+    follow();
+    return {
+      sender,
+      ended: ended.signal,
+      get closed() {
+        return closed;
+      },
+      get open() {
+        return open();
+      },
+      end: () => end(),
+      release: () => {
+        unsubscribe();
+        window.removeEventListener('offline', offline);
+      },
+    };
   }
 
   function shareKeyWithImports(session: OpenPasskey, key: WalletSlotKey): void {
@@ -1163,6 +1302,23 @@ export function createWalletClient() {
     // `beforeSign`: the caller's own check between the confirmation and the signature (gatedSend).
     bitcoinSend: (session: OpenPasskey, keys: KeyRing, beforeSign?: BeforeSignCheck): WalletBitcoinSend =>
       gatedSend(session, { api, keys, token: session.token }, beforeSign),
+    // The own-key multisig wallets under /wallet/ultra: the send, and wallet-api's routes of a key set. They are asked
+    // only where wallet-api's Ultra account view names its signal `ownKeys` (SWI-2 of docs/own-key-wallets.md).
+    multisigSend,
+    ultraAccount: (session: OpenPasskey) => api.ultraAccount(ultraBlockchain, undefined, session.token),
+    ultraChallenge: (session: OpenPasskey, descriptor: string) =>
+      api.ultraDescriptorChallenge(ultraBlockchain, { descriptor }, session.token),
+    // Without a proof the key set is stored unbound; with one it is bound to this account, with two it moves here.
+    ultraRegister: (
+      session: OpenPasskey,
+      descriptor: string,
+      proof?: { challengeId: string; proofs: WalletUltraDescriptorProof[] },
+    ) => api.ultraRegisterDescriptor(ultraBlockchain, { descriptor, ...proof }, session.token),
+    ultraRemove: (session: OpenPasskey, id: string) =>
+      api.ultraDeleteDescriptor(ultraBlockchain, { id }, session.token),
+    // Discards a payment of a key set that is prepared and not submitted.
+    ultraDiscard: (session: OpenPasskey, preparedId: string) =>
+      api.bitcoinCancelPrepare(ultraBlockchain, preparedId, session.token),
     // OpenCryptoPay (wallet-api feature openCryptoPay): the payment of a link as wallet-api reads and follows it. The
     // device asks wallet-api only; which methods there are and how the payment ended is wallet-api's answer.
     openCryptoPay: (session: OpenPasskey) => ({

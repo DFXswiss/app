@@ -13,7 +13,7 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from './passkey-session';
-import { retryKeptPayment } from './passkey-submit';
+import { confirmationRefused, retryKeptPayment } from './passkey-submit';
 import { defaultFeeChoice, type SendReview } from './passkey-transfer';
 import { createWalletClient, type BitcoinSubmitFailure, type WalletBitcoinSend } from './wallet-client';
 
@@ -32,7 +32,15 @@ export interface OpenCryptoPayClient {
   send: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, confirm: ConfirmReview) => Promise<void>;
   /** Hands the same signed transaction in again after a failed submit; it never prepares a new one. */
   resubmit: (payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown) => Promise<void>;
+  /** What wallet-api says of a transaction that takes the coins of the payment back; rejects when it cannot be read. */
+  recovering: (id: string) => Promise<OpenCryptoPayRecovery>;
 }
+
+/**
+ * `returning`: it is on its way or in a block. `none`: wallet-api lists the payment without one. `unlisted`: its answer
+ * does not list the payment, so whether there is one stays unknown.
+ */
+export type OpenCryptoPayRecovery = 'returning' | 'none' | 'unlisted';
 
 export type ConfirmReview = (review: SendReview) => Promise<boolean>;
 
@@ -96,8 +104,8 @@ async function pay(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview):
 }
 
 // A recovery spends the coins of the payment, so only one of the two can ever be in a block; to this device it is a
-// cancellation: the package checks that every coin goes back to `changeAddress` of this wallet, and checkCancelFee limits its fee as the one of Cancel payment. The review shows
-// what the checked transaction pays.
+// cancellation: the package checks that every coin goes back to `changeAddress` of this wallet, and checkCancelFee limits
+// its fee as the one of Cancel payment. The review shows what the checked transaction pays.
 async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmReview): Promise<void> {
   const session = openSession();
   if (getDeskSend()?.operation) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
@@ -125,7 +133,10 @@ async function recover(payment: WalletOpenCryptoPayPayment, confirm: ConfirmRevi
 const send: OpenCryptoPayClient['send'] = (payment, step, confirm) =>
   step === 'recover' ? recover(payment, confirm) : pay(payment, confirm);
 
+// A payment of a link has no outcome request of its own (`outcome()` of the package's adapter is always refused): after a
+// refused confirmation the failure stays as it is, and the view reads the payment and its recovery instead.
 async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPayStep, failure: unknown): Promise<void> {
+  if (confirmationRefused(failure)) throw failure;
   const session = openSession();
   const client = createWalletClient();
   // The kept recovery names the own address it pays.
@@ -140,6 +151,22 @@ async function resubmit(payment: WalletOpenCryptoPayPayment, step: OpenCryptoPay
   });
 }
 
+// The payment itself does not say that its coins are being taken back; the account answer names it on the payment's
+// transaction, or lists the transaction that takes them back (`replacesTxid`). It holds only the newest transactions,
+// so one it does not list says nothing. A failed read rejects.
+async function recovering(id: string): Promise<OpenCryptoPayRecovery> {
+  const session = openSession();
+  const account = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+  const rows = [account.unresolvedPayment, ...(account.outgoing ?? [])].filter((row) => row?.openCryptoPayId === id);
+  const returning = rows.some((row) =>
+    row?.replacesTxid
+      ? ['queued', 'broadcast', 'confirmed'].includes(row.status)
+      : row?.cancellation?.state === 'pending' || row?.cancellation?.state === 'cancelled',
+  );
+  if (returning) return 'returning';
+  return rows.some((row) => !row?.replacesTxid && row?.cancellation !== undefined) ? 'none' : 'unlisted';
+}
+
 const routes = () => createWalletClient().openCryptoPay(openSession());
 
 export const openCryptoPayClient: OpenCryptoPayClient = {
@@ -149,18 +176,33 @@ export const openCryptoPayClient: OpenCryptoPayClient = {
   select: async (id, methodId) => routes().select(id, methodId),
   send,
   resubmit,
+  recovering,
 };
 
 // The payments the user confirmed in this tab, by the text they were read from: the same code read again shows the
 // payment that is on its way instead of starting a second one. Only the id wallet-api gave, in this tab's memory, for
 // the open session; the payment itself stays with wallet-api.
-let confirmed: { session: OpenPasskey; ids: Map<string, string> } | undefined;
+// `out`: the sentence of each payment whose transaction is or may be out although its submit or prepare was refused
+// (paymentAlreadyOut), by its id.
+let confirmed: { session: OpenPasskey; ids: Map<string, string>; out: Map<string, string> } | undefined;
 
 export function keepOpenCryptoPay(input: string, id: string): void {
   const session = getOpenPasskey();
   if (!session) return;
-  if (!confirmed || !sameSession(confirmed.session, session)) confirmed = { session, ids: new Map() };
+  if (!confirmed || !sameSession(confirmed.session, session)) confirmed = { session, ids: new Map(), out: new Map() };
   confirmed.ids.set(input, id);
+}
+
+/** Keeps the payment `id` of `input` as one that is or may be out, with the sentence that says so. */
+export function keepOpenCryptoPayOut(input: string, id: string, text: string): void {
+  keepOpenCryptoPay(input, id);
+  if (keptOpenCryptoPay(input) === id) confirmed?.out.set(id, text);
+}
+
+/** The sentence of a payment that is or may be out; undefined for every other one. */
+export function openCryptoPayOut(id: string): string | undefined {
+  const session = getOpenPasskey();
+  return session && confirmed && sameSession(confirmed.session, session) ? confirmed.out.get(id) : undefined;
 }
 
 export function keptOpenCryptoPay(input: string): string | undefined {
