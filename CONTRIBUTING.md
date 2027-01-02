@@ -763,9 +763,10 @@ build with the switch off has it.
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list.
   The home without the asset list never shows a row with the amount of the Bitcoin account: once the config of
-  wallet-api has answered, its details ("Show wallet") say "Assets not available" and list the addresses. With Lightning on (the spark family below) it names no amount of the Bitcoin
-  account at all, neither as the total nor as the balance chart, because it would be one network of the asset Bitcoin
-  alone. The asset list has one row per entry of
+  wallet-api has answered, its details ("Show wallet") say "Assets not available" and list the addresses. With
+  Lightning on (the spark family below), or with another offered network that shares the same test asset (Regtest
+  beside Testnet4), it names no amount of the Bitcoin account at all, neither as the total nor as the balance chart,
+  because it would be one network of the asset alone. The asset list has one row per entry of
   `holdings` of `GET /v1/wallet/portfolio`, the balance of an asset over all its networks: wallet-api sums, names, orders
   and filters, the app does none of it and names a network only in the details of a row (`holdingRows` of
   `passkey-portfolio.ts`). An answer without `holdings` shows "Assets not available" and keeps the total and the chart.
