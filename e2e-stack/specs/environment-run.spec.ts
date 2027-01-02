@@ -43,6 +43,13 @@
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
  * when the server planted the guard's header itself (the guard removes it).
+ * And in a child run of specs/environment-checks/slow-run.check.ts: a run that reaches the limit for the whole run
+ * (runLimitMs of the test-only configuration) ends `timedout`, its first problem names the limit, the stopped test and the
+ * test that never started, and the stopped test closes its request and has its log in the run's.
+ * And in two child runs of specs/environment-checks/failure-evidence.check.ts with one output directory: each run keeps
+ * its files in a directory of its own, and the second start deletes nothing of the first run.
+ * And the planted answers of the ci-only proofs (fixtures/planted-answer.ts): their end waits for the one under way and
+ * keeps the page's route for hosts outside the stack.
  * And the run's wallet (fixture `runWallet`): its rules on their own (fixtures/run-wallet.ts: the registration budget
  * of the 5-minute slots, the marker decision, the texts of a refused wallet-api call), and in child runs of
  * specs/environment-checks/run-wallet.check.ts against a stand-in wallet (startWalletStandIn below): one registration
@@ -59,6 +66,7 @@
 import * as fs from 'fs';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
+import * as os from 'os';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import {
@@ -70,8 +78,11 @@ import {
   startStandIn,
   type ListSource,
   type StandIn,
+  type StandInRun,
 } from './fixtures/environment-stand-in';
+import { isolateFromExternalHosts } from './fixtures/external-hosts';
 import { EVIDENCE_FILE, type FailureEvidence } from './fixtures/failure-evidence';
+import { endPlantedAnswers, plant } from './fixtures/planted-answer';
 import {
   budgetSkipReason,
   creationCall,
@@ -676,6 +687,116 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       `after the last test: unchecked GET ${standIn.url}/v1/read: the browser sent it without the guard's route`,
     ]);
     expect(result.status, result.stderr).toBe(1);
+  });
+
+  test('a run that reaches its limit says so, names what never ran, and the stopped test still cleans up and logs', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const limit = 25_000;
+    const result = await runStandIn({
+      standIn,
+      specs: { 'slow-run.check.ts': true },
+      runLimitMs: limit,
+      settleLimitMs: 1000,
+    });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(1);
+
+    // The first problem is the limit, with the test it stopped and the one that never started, in the log and on stderr.
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run).toMatchObject({ result: 'timedout', tests: { passed: 1, interrupted: 1 } });
+    const title = (name: string): string => `"stand-in > slow-run.check.ts > ${name}"`;
+    const said =
+      `the run on stand-in was stopped at its limit of ${limit / 1000} s for the whole run, during ` +
+      `${title('a test that is under way at the limit of the run')}; 1 test(s) never started and checked nothing: ` +
+      title('a test that never starts');
+    expect((run?.problems as string[])[0]).toBe(said);
+    expect(result.stderr).toContain(`Run on stand-in timedout:\n- ${said}`);
+
+    // The stopped test has its line and its request log: the run waited for its end.
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      ['a test that ends before the limit of the run', 'passed'],
+      ['a test that is under way at the limit of the run', 'interrupted'],
+    ]);
+    const trickle = result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.url}/v1/trickle`);
+    expect(trickle, result.stdout).toHaveLength(1);
+    expect(result.lines.at(-1), 'the run line is the last one').toBe(run);
+
+    // Cleaned up: the connection of the request under way is closed, and nothing of the third test was sent.
+    await expect
+      .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
+      .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
+    expect(standIn.hits).not.toContain('GET /v1/reset');
+  });
+
+  test('two runs against one environment keep their own output: the second start deletes nothing of the first run', async () => {
+    test.setTimeout(240_000);
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-overlap-'));
+    const outputDir = path.join(base, 'output');
+    const failingRun = () =>
+      runStandIn({
+        standIn,
+        specs: { 'failure-evidence.check.ts': true },
+        allowed: [
+          ...standInReads(standIn.host),
+          { method: 'GET', host: standIn.host, path: '/static/js/*', why: 'the script files of the stand-in build' },
+        ],
+        outputDir,
+      });
+    const artifacts = (run: StandInRun): string =>
+      String(run.lines.find((line) => line.type === 'run')?.artifacts ?? run.stderr);
+    const evidence = (dir: string): string[] =>
+      pathsBelow(dir).filter((file) => path.basename(file) === EVIDENCE_FILE);
+    try {
+      const first = artifacts(await failingRun());
+      const kept = pathsBelow(first);
+      expect(evidence(first)).toHaveLength(1);
+      const second = artifacts(await failingRun());
+      expect(path.dirname(first)).toBe(outputDir);
+      expect(path.dirname(second)).toBe(outputDir);
+      expect(second).not.toBe(first);
+      expect(evidence(second)).toHaveLength(1);
+      expect(pathsBelow(first), 'what the first run kept').toEqual(kept);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The planted answers of the ci-only proofs (fixtures/planted-answer.ts)
+// ---------------------------------------------------------------------------------------------------------------------
+
+test.describe('The planted answers of the ci-only proofs', () => {
+  test('endPlantedAnswers waits for the answer under way, ends the planted one and keeps the route for other hosts', async ({
+    page,
+  }) => {
+    const standIn = await startStandIn();
+    try {
+      await isolateFromExternalHosts(page);
+      const planted = await plant(page, '/v1/slow', (real) => ({ ...real, json: { slow: 'planted' } }));
+      await page.goto(`${standIn.url}/v1/read`);
+      const asked = page.evaluate(() => fetch('/v1/slow').then((answer) => answer.json()));
+      await expect.poll(() => standIn.hits).toContain('GET /v1/slow');
+      expect(planted.answers, 'the answer is still under way').toBe(0);
+
+      await endPlantedAnswers(page);
+      expect(planted.answers, 'the answer under way was given first').toBe(1);
+      expect(await asked).toEqual({ slow: 'planted' });
+
+      // The path answers for itself again, and a host outside the stack is still answered by the fixture's route.
+      expect(await page.evaluate(() => fetch('/v1/slow').then((answer) => answer.json()))).toEqual({ slow: true });
+      expect(planted.answers).toBe(1);
+      const outside = await page.evaluate(() =>
+        fetch('http://outside.invalid/', { mode: 'no-cors' }).then(
+          () => 'answered',
+          () => 'not answered',
+        ),
+      );
+      expect(outside).toBe('answered');
+    } finally {
+      await page.close();
+      await standIn.close();
+    }
   });
 });
 

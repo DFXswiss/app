@@ -100,6 +100,8 @@ import {
   refusedCreationCall,
   RouteWatch,
   RUN_WALLET_MARKER,
+  runId,
+  runOutputDir,
   runStartedAt,
   untilRouted,
   walletSlotOpen,
@@ -1945,12 +1947,13 @@ const RUN_WALLET_STEPS_MS = 80_000;
 const DESK_WAIT_MS = 15_000;
 
 function markerFile(run: EnvironmentRun): string {
-  return path.join(run.outputDir, RUN_WALLET_MARKER);
+  return path.join(runOutputDir(run.outputDir, runId(process.env)), RUN_WALLET_MARKER);
 }
 
 function writeMarker(run: EnvironmentRun, marker: RunWalletMarker): void {
-  fs.mkdirSync(run.outputDir, { recursive: true });
-  fs.writeFileSync(markerFile(run), `${JSON.stringify(marker)}\n`);
+  const file = markerFile(run);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(marker)}\n`);
 }
 
 /** The run's marker: absent only where the file is not there (ENOENT); `error` where it exists and cannot be read. */

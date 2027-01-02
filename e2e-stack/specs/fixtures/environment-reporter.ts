@@ -17,6 +17,10 @@
  * `test` from fixtures/environment.ts, or the guard did not finish), a log without its first or last line, a request
  * line without one of its keys, or a test that never ended. Failed tests keep their screenshot (no trace) in the
  * output directory of the run (named in the run line). Test output goes to stderr, so stdout holds the log only.
+ *
+ * A run that reaches its limit (runLimitMs of the run) ends with the result `timedout`, and its first problem names the
+ * limit, the test it stopped and the tests that never started. Playwright reports the end of such a run without waiting
+ * for the worker it stops, so onEnd waits for the stopped test: its clean-up runs and its request log is in the run's.
  */
 
 import { randomUUID } from 'crypto';
@@ -39,10 +43,12 @@ import {
   resolveEnvironmentRun,
   specFilesIn,
   SPECS_DIR,
+  STOPPED_TEST_MS,
   type EnvironmentRun,
   type LogRecord,
 } from './test-environments';
 import { readLiveTopics, topicOf, type LiveTopicsCheck } from './live-topics';
+import { runId, runOutputDir } from './run-wallet';
 
 interface Versions {
   app: unknown;
@@ -66,8 +72,9 @@ function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
 }
 
 /**
- * How long a version read may stay idle, connecting included. The last address of the name waits for its connection
- * until this limit (guardLookup, CONNECT_ATTEMPT_MS), so a name that does not answer at all ends here, `timed_out`.
+ * How long a version read may take until its whole answer is there, connecting included. The last address of the name
+ * waits for its connection until this limit (guardLookup, CONNECT_ATTEMPT_MS), so a name that does not answer at all ends
+ * here, `timed_out`, and so does an answer that keeps trickling: the end of the run waits for both reads.
  */
 const READ_TIMEOUT_MS = 20_000;
 
@@ -76,13 +83,13 @@ const READ_TIMEOUT_MS = 20_000;
  * does: the addresses the host cannot reach left out, CONNECT_ATTEMPT_MS for each address but the last.
  */
 function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; body: Buffer }> {
-  return new Promise((resolve, reject) => {
+  let limit: NodeJS.Timeout | undefined;
+  return new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
     const options = {
       method: 'GET',
       agent: false,
-      timeout: READ_TIMEOUT_MS,
       autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
       lookup: guardLookup,
     };
@@ -94,10 +101,15 @@ function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; bod
         response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks) }));
       }),
     );
-    outgoing.on('timeout', () => outgoing.destroy(new Error(`timeout: no answer within ${READ_TIMEOUT_MS} ms`)));
+    limit = setTimeout(() => {
+      // Rejected first: an answer that had begun ends with the error of its lost connection instead.
+      const error = new Error(`timeout: no complete answer within ${READ_TIMEOUT_MS} ms`);
+      reject(error);
+      outgoing.destroy(error);
+    }, READ_TIMEOUT_MS);
     outgoing.on('error', reject);
     outgoing.end();
-  });
+  }).finally(() => clearTimeout(limit));
 }
 
 function errorText(error: TestError | undefined): string | null {
@@ -156,7 +168,10 @@ export default class EnvironmentReporter implements Reporter {
   private started = new Date();
   private versions: Promise<Versions> = Promise.resolve({ app: null, api: null });
   private planned: TestCase[] = [];
+  private readonly begun = new Set<TestCase>();
   private readonly ended = new Set<TestCase>();
+  /** Called at each end of a test, while onEnd waits for the one the run's limit stopped. */
+  private testEnded: () => void = () => undefined;
   private readonly counts: Record<string, number> = {};
   private readonly topics: LiveTopicsCheck['topics'] = this.readTopics();
 
@@ -279,6 +294,10 @@ export default class EnvironmentReporter implements Reporter {
     };
   }
 
+  onTestBegin(test: TestCase): void {
+    this.begun.add(test);
+  }
+
   onStepEnd(test: TestCase, _result: TestResult, step: TestStep): void {
     this.emit({
       type: 'step',
@@ -293,7 +312,12 @@ export default class EnvironmentReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    this.logTest(test, result);
     this.ended.add(test);
+    this.testEnded();
+  }
+
+  private logTest(test: TestCase, result: TestResult): void {
     this.counts[result.status] = (this.counts[result.status] ?? 0) + 1;
     const title = this.title(test);
     const shared = isSharedSpec(path.relative(SPECS_DIR, test.location.file).split(path.sep).join('/'));
@@ -370,10 +394,42 @@ export default class EnvironmentReporter implements Reporter {
     this.emit({ type: 'error', message });
   }
 
+  /** The test under way, if any: workers is 1, so there is at most one. */
+  private underWay(): TestCase | undefined {
+    return [...this.begun].find((test) => !this.ended.has(test));
+  }
+
+  /**
+   * The run reached its limit: waits for the end of the test it stopped, at most STOPPED_TEST_MS, and puts first what
+   * happened. Playwright's own two messages (it names the limit of the clean-up as well) stay below it.
+   */
+  private async stoppedAtLimit(): Promise<void> {
+    const stopped = this.underWay();
+    if (stopped) {
+      let timer: NodeJS.Timeout | undefined;
+      await new Promise<void>((resolve) => {
+        this.testEnded = () => resolve();
+        timer = setTimeout(resolve, STOPPED_TEST_MS);
+      });
+      clearTimeout(timer);
+    }
+    const titles = (tests: TestCase[]): string => tests.map((test) => `"${this.title(test)}"`).join('; ');
+    const neverBegun = this.planned.filter((test) => !this.begun.has(test));
+    this.problems.unshift(
+      `the run on ${this.run.name} was stopped at its limit of ${(this.run.runLimitMs ?? 0) / 1000} s for the whole run` +
+        (stopped ? `, during ${titles([stopped])}` : '') +
+        (stopped && !this.ended.has(stopped) ? ` (not ended ${STOPPED_TEST_MS / 1000} s later)` : '') +
+        (neverBegun.length > 0
+          ? `; ${neverBegun.length} test(s) never started and checked nothing: ${titles(neverBegun)}`
+          : ''),
+    );
+  }
+
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
+    if (result.status === 'timedout') await this.stoppedAtLimit();
     const versions = await this.versions;
     const notEnded = this.planned.filter((test) => !this.ended.has(test));
-    if (notEnded.length > 0 && result.status !== 'interrupted') {
+    if (notEnded.length > 0 && result.status !== 'interrupted' && result.status !== 'timedout') {
       this.problems.push(
         `incomplete log: ${notEnded.length} planned test(s) never ended (${notEnded.map((test) => this.title(test)).join('; ')})`,
       );
@@ -390,7 +446,7 @@ export default class EnvironmentReporter implements Reporter {
       app_version: versions.app,
       api_version: versions.api,
       tests: this.counts,
-      artifacts: this.run.outputDir,
+      artifacts: runOutputDir(this.run.outputDir, runId(process.env)),
       problems: this.problems,
     });
     if (!passed) {

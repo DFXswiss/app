@@ -13,13 +13,15 @@
  * even slots (for example 10:00:50, 10:10, ..., 10:50, 11:00:10). At most 7 in any 60 minutes, below wallet-api's 10.
  */
 
+import * as path from 'path';
+
 /** The variable with the start time of a run (epoch ms), set once by its runner (playwright.environments.config.ts). */
 export const RUN_STARTED_AT_ENV = 'E2E_RUN_STARTED_AT';
 
 /** The length of the live check's slot: it starts a run every full fifth minute. */
 export const WALLET_SLOT_MS = 5 * 60 * 1000;
 
-/** The name of the marker file in the run's output directory (run.outputDir, emptied by the runner at each start). */
+/** The name of the marker file in the run's own output directory (runOutputDir below). */
 export const RUN_WALLET_MARKER = 'run-wallet.json';
 
 /** The wallet-api calls of the creation that fail the creating test at once when not answered with 2xx. */
@@ -69,6 +71,14 @@ export function runId(env: Record<string, string | undefined>): string {
     );
   }
   return id;
+}
+
+/**
+ * The output directory of the run `id`: a directory of its own below the one `base` of its environment. Playwright empties
+ * its output directory at every start, so runs that shared one would delete each other's evidence and markers.
+ */
+export function runOutputDir(base: string, id: string): string {
+  return path.join(base, id);
 }
 
 /** Whether a run that started at `startMs` (epoch ms) may create a wallet: its 5-minute slot of the epoch is even. */
@@ -162,9 +172,8 @@ export function readMarkerFile(read: () => string): MarkerFile {
 
 /**
  * What a worker that has no wallet of its own does in a run on a real environment, from the run's marker:
- * - no marker file (ENOENT only, readMarkerFile), or a readable marker of another run (the runner empties the output
- *   directory at each start, so only a run that kept it leaves one): this run has not tried yet, so this worker creates
- *   the wallet;
+ * - no marker file (ENOENT only, readMarkerFile), or a readable marker of another run (each run has an output directory
+ *   of its own, so none is expected there): this run has not tried yet, so this worker creates the wallet;
  * - a marker of this run: this run already created or tried to create its wallet, and a worker Playwright started again
  *   after a failed test has lost the page that held it (a PRF wallet lives only in the browser context that created it).
  *   It creates no second one: at most one registration per run;
@@ -289,7 +298,7 @@ export function refusedCreationCall(answer: {
 }): string | undefined {
   const call = creationCall(answer.url);
   if (!call || (answer.status >= 200 && answer.status < 300)) return undefined;
-  const path = new URL(answer.url).pathname;
+  const { pathname } = new URL(answer.url);
   const code = errorCodeOf(answer.body);
   const retry = answer.retryAfter ? ` (Retry-After: ${answer.retryAfter.trim().slice(0, 40)})` : '';
   const meaning =
@@ -301,7 +310,7 @@ export function refusedCreationCall(answer: {
           ? 'the API failed (front-api or wallet-api)'
           : 'wallet-api refused the call';
   return (
-    `The run's wallet could not be created: ${answer.method} ${path} answered ${answer.status}` +
+    `The run's wallet could not be created: ${answer.method} ${pathname} answered ${answer.status}` +
     `${code ? ` ${code}` : ''}${retry}; ${meaning}.`
   );
 }

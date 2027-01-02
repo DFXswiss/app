@@ -285,8 +285,18 @@ answer it builds without its cache or database, and the step's change corrects i
   submission, no mail, no support ticket and no other stored change.
 - The prd list names each read by its exact path; only the app's own static files and its pictures have a `/*`.
 - A run stays below 200 s, so that it fits the pace of the live check: on dev that starts a run every 5 minutes, and prd
-  is to follow at the same pace ([Planned, not built](#planned-not-built)). Nothing in this repository ends a longer
-  run: each test has its limit of 60 s, the run as a whole has none.
+  is to follow at the same pace ([Planned, not built](#planned-not-built)). On dev, stg and prd Playwright stops a run
+  that reaches 200 s (`globalTimeout` of `e2e-stack/playwright.environments.config.ts`, `RUN_LIMIT_MS`), besides the
+  60 s of each test. The run then fails with the result `timedout`, and its first problem names the limit, the test it
+  stopped and the tests that never started. The stopped test still cleans up and writes its request log, for which the
+  run waits at most 60 s more (`STOPPED_TEST_MS`), so it is over before the next one starts.
+- Two runs against one environment overlap when one starts before the other ended: a run started by hand or on another
+  machine beside the live check. Neither waits for the other nor is refused, because a run that is late or red for that
+  says nothing about the environment. Each run has an output directory of its own,
+  `e2e-stack/environment-results/<environment>/<run ID>/`, so none deletes the evidence, the temporary files or the
+  wallet marker of another one. A run removes at its start the directories of runs that started more than an hour ago.
+  What two runs at once share is the environment itself: each signs the test customer in once, and on dev each that
+  starts in an even 5-minute slot registers a wallet, which counts towards wallet-api's limit per address.
 
 Every shared file was checked on its own, in both positions of the switch it follows. The run reads the position from
 `src/config/features/prd.json`, so switching stays one line there and changes no test, list or document. These files run
@@ -519,7 +529,7 @@ status, the settings and the buy form.
   `specs/test-environments.unit.spec.ts`).
 - This also holds while two runs overlap. Each run has an ID of its own (`E2E_RUN_ID`, new at every start and inherited
   by its workers), and its marker is a file named after it in `e2e-stack/environment-results/sign-ins/`, beside the
-  output directory that every start empties. No run reads or removes the marker of another one, except those of runs that
+  output directories of the environments. No run reads or removes the marker of another one, except those of runs that
   started more than a day ago. Such a run is refused a sign-in anyway, so removing its marker gives it none.
 - Each sign-in stores one row of table `ip_log` (`IpCountryGuard`) and the change log row of that insert where the
   change log triggers are installed. A login event is sent to the fraud screening provider where it is configured: its
@@ -580,8 +590,8 @@ None of these writes is on the list of prd, so a page that sent one would fail t
 4. Set the key in the variable above where the live check runs.
 
 Creating the account stores a row of `user_data` and one of `user` (the address, its signature, the IP and its country),
-the `ip_log` row, their change log rows as above, and an account event at the fraud screening provider where it is
-configured. It sends no mail.
+the `ip_log` row, and their change log rows as above. An account event is sent to the fraud screening provider where it
+is configured: its delivery is attempted once, and a failed delivery can store an error row. It sends no mail.
 
 The account must have one address, the default wallet, and no referral or invitation. It must have no mail and no KYC
 step: with a finished contact step `GET /v2/kyc` also looks for other accounts with the same mail. It must have no
