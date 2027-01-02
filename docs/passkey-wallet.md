@@ -1094,7 +1094,9 @@ und spätestens nach 5 Sekunden erneut und zeigt eine inzwischen bezahlte Rechnu
 Auf ein Ereignis wartet die Wallet nur auf die neueste Seite der Zahlungen. Ältere, schon gelesene Seiten zeigt sie
 sofort so, wie sie sie zuletzt las, verschoben um das, was die neueste Seite brachte, und liest sie dahinter neu. Sagt
 eine davon etwas anderes, liest die Wallet einmal mehr und zeigt es. So bleibt auch mit vielen geladenen Zahlungen ein
-Eingang nicht hinter den älteren Seiten zurück.
+Eingang nicht hinter den älteren Seiten zurück. Schlägt das Lesen einer älteren Seite fehl, wiederholt die Wallet es wie
+jedes andere nach 1, 2, 4 bis 15 Sekunden, auch bei offenem Stream, bis es antwortet. Die Wiederholung endet, sobald ein
+neueres Lesen derselben Seite geantwortet hat oder die Wallet geschlossen ist.
 
 Bekannter Mangel: Dieses Lesen nach Zeitplan verletzt die
 [harte Regel zu Ereignissen](../CONTRIBUTING.md#hard-rule-every-event-reaches-the-user-in-under-one-second-event-based).

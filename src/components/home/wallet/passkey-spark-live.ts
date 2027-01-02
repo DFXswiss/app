@@ -58,7 +58,10 @@ export interface SparkLink {
   /** The route of the comparison is missing: an older wallet-api, for as long as this session lasts. */
   markOlder: () => void;
   subscribeOlder: (listener: () => void) => () => void;
-  /** An older page of payments turned out to be another than the one the wallet was answered with: read it again. */
+  /**
+   * An older page of payments turned out to be another than the one the wallet was answered with: read it again. While
+   * nobody listens the wallet is closed, and the repeat of a failed read of such a page ends.
+   */
   subscribePayments: (listener: () => void) => () => void;
 }
 
@@ -87,8 +90,8 @@ async function bounded<T>(read: Promise<T>): Promise<T> {
  * Wraps the device's session: every read of the state is kept with its extras, and an invoice is followed by events
  * while `eventDriven()` and wallet-api is no older one, else every SPARK_FALLBACK_RECEIVE_MS. Every read has a deadline
  * (`bounded`), so one that never ends holds up no other. Of the payments only the newest page is waited for; the older
- * pages are answered with what was read before and read again behind that. Everything else goes to the session as it is; each read of an
- * invoice is the session's own, with its check of the payment request.
+ * pages are answered with what was read before and read again behind that, repeated while that read fails. Everything
+ * else goes to the session as it is; each read of an invoice is the session's own, with its check of the payment request.
  */
 export function linkSparkSession(session: SparkWalletSession, eventDriven: () => boolean): SparkLink {
   let extras: SparkStateExtras = {};
@@ -135,7 +138,14 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
   let ended = false;
   // Counts the reads of the newest page that arrived: each may have moved every older page.
   let newest = 0;
-  const rereads = new Set<string>();
+  // The older pages that are read behind an answer, or wait for the repeat of such a read that failed: one read per
+  // page at a time, with what the wallet was answered for it last.
+  interface Reread {
+    served: WalletSparkPayment[];
+    failures: number;
+    timer?: ReturnType<typeof setTimeout>;
+  }
+  const rereads = new Map<string, Reread>();
   const paymentsListeners = new Set<() => void>();
   const paymentsChanged = (): void => [...paymentsListeners].forEach((listener) => listener());
 
@@ -153,26 +163,53 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
 
   async function readPage(offset: number, limit: number): Promise<WalletSparkPayment[]> {
     const answer = await bounded(session.payments({ offset, limit }));
+    // This answer is newer than a read behind an earlier answer of the page, and than its repeat: that one ends.
+    endReread(`${offset}:${limit}`);
     keep(offset, limit, answer.payments);
     return answer.payments;
   }
 
-  // Reads an older page behind the answer that `served` gave for it.
+  // Ends the read of an older page behind its answer: a repeat that waits is not made, an answer on its way counts no more.
+  function endReread(key: string): void {
+    clearTimeout(rereads.get(key)?.timer);
+    rereads.delete(key);
+  }
+
+  // Reads an older page behind the answer that `served` gave for it. A read that failed is repeated like a failed read
+  // of the wallet, after SPARK_RETRY_READ_MS doubled up to SPARK_FALLBACK_READ_MS: with the stream open nothing else
+  // would ask again before the next event. It ends when a newer read of the page answered or the wallet closed.
   function reread(offset: number, limit: number, served: WalletSparkPayment[]): void {
     const key = `${offset}:${limit}`;
-    if (rereads.has(key)) return;
-    rereads.add(key);
-    const since = newest;
-    void bounded(session.payments({ offset, limit }))
-      .then((answer) => {
-        // The newest page was read meanwhile: this answer is of the list before it, so the wallet asks once more.
-        if (since !== newest) return paymentsChanged();
-        keep(offset, limit, answer.payments);
-        if (JSON.stringify(answer.payments) !== JSON.stringify(served)) paymentsChanged();
-      })
-      // A read that did not arrive changes nothing; the next read of the wallet asks again.
-      .catch(() => undefined)
-      .finally(() => rereads.delete(key));
+    const running = rereads.get(key);
+    if (running) {
+      // The read under way, or its repeat, answers for what the wallet shows now.
+      running.served = served;
+      return;
+    }
+    const mine: Reread = { served, failures: 0 };
+    rereads.set(key, mine);
+    const ask = (): void => {
+      const since = newest;
+      void bounded(session.payments({ offset, limit })).then(
+        (answer) => {
+          if (rereads.get(key) !== mine) return;
+          rereads.delete(key);
+          // The newest page was read meanwhile: this answer is of the list before it, so the wallet asks once more.
+          if (since !== newest) return paymentsChanged();
+          keep(offset, limit, answer.payments);
+          if (JSON.stringify(answer.payments) !== JSON.stringify(mine.served)) paymentsChanged();
+        },
+        () => {
+          if (rereads.get(key) !== mine) return;
+          mine.failures += 1;
+          mine.timer = setTimeout(
+            ask,
+            Math.min(SPARK_RETRY_READ_MS * 2 ** (mine.failures - 1), SPARK_FALLBACK_READ_MS),
+          );
+        },
+      );
+    };
+    ask();
   }
 
   const payments: SparkWalletSession['payments'] = async (query) => {
@@ -301,6 +338,8 @@ export function linkSparkSession(session: SparkWalletSession, eventDriven: () =>
       paymentsListeners.add(listener);
       return () => {
         paymentsListeners.delete(listener);
+        // The wallet closed: nobody is left to read again for, so no older page is asked for any more.
+        if (paymentsListeners.size === 0) [...rereads.keys()].forEach(endReread);
       };
     },
   };
