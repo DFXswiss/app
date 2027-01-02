@@ -7,7 +7,7 @@ export function Card({ hero = false, children }: { hero?: boolean; children: Rea
 
 // An amount that is longer than its line stands in the size of a title, so it stays in one piece. It is measured after
 // every render, with a new width of the line, and once the fonts are there.
-function useFittingAmount(): RefObject<HTMLSpanElement> {
+function useFittingAmount(): RefObject<HTMLSpanElement | null> {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const amount = ref.current as HTMLElement;
