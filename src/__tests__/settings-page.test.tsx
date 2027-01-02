@@ -331,6 +331,8 @@ describe('bank accounts', () => {
     const format = jest.spyOn(Utils, 'formatIban').mockReturnValue(null);
     await open();
     expect(screen.getByText('Main').closest('li')).toHaveTextContent(MAIN.iban.slice(0, 8));
+    await choose('Main', 'Delete');
+    expect(screen.getByRole('dialog')).toHaveTextContent(MAIN.iban.slice(0, 8));
     format.mockRestore();
   });
 
@@ -375,6 +377,16 @@ describe('bank accounts', () => {
     await click(save());
     expect(mockUpdateAccount).toHaveBeenCalledWith(1, { label: 'Salary', preferredCurrency: CURRENCIES[2] });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('stay as they are when an edit fails, and keep what was entered', async () => {
+    mockUpdateAccount.mockRejectedValueOnce({ message: 'Not now' });
+    await open();
+    await choose('Main', 'Edit');
+    await fill('Label', 'Salary');
+    await inSheet('Save');
+    expect(sheet().getByRole('alert')).toBeInTheDocument();
+    expect(sheet().getByLabelText('Label')).toHaveValue('Salary');
   });
 
   it('can be edited without a label, a currency or the list of them', async () => {
