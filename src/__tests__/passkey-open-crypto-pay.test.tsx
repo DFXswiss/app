@@ -1188,7 +1188,7 @@ describe('the reads of a payment on its way', () => {
 });
 
 describe('a payment opened again from its transaction', () => {
-  const reopen = async (recovering = false) => {
+  const reopen = async (recovering = false, backAtTop?: boolean) => {
     render(
       <PasskeyOpenCryptoPay
         reopened={{ id: 'p-1', recovering }}
@@ -1196,10 +1196,38 @@ describe('a payment opened again from its transaction', () => {
         onSent={onSent}
         onBack={onBack}
         onDone={onDone}
+        backAtTop={backAtTop}
       />,
     );
     await act(async () => undefined);
   };
+  const backs = () => screen.queryAllByRole('button', { name: 'Back' });
+
+  it('has its own Back where the page has none at the top', async () => {
+    await reopen();
+    expect(screen.getByTestId('passkey-ocp-working')).toBeInTheDocument();
+    expect(backs()).toHaveLength(1);
+  });
+
+  it('repeats the Back of the page only next to Confirm and send', async () => {
+    client.read.mockRejectedValueOnce(new Error('offline'));
+    sends();
+    await reopen(false, true);
+    expect(screen.getByTestId('passkey-ocp-error')).toBeInTheDocument();
+    expect(backs()).toHaveLength(0);
+    const read = holdRead();
+    await press('Try again');
+    expect(screen.getByTestId('passkey-ocp-working')).toBeInTheDocument();
+    expect(backs()).toHaveLength(0);
+    await read.answer(unknown('2026-12-01T09:00:00.000Z'));
+    await press(OCP_RECOVER);
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeInTheDocument();
+    expect(backs()).toHaveLength(1);
+    await press('Back');
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(onSent).not.toHaveBeenCalled();
+  });
 
   it('is read by its id and takes its coins back, without the text of its link', async () => {
     client.read.mockResolvedValueOnce(unknown('2026-12-01T09:00:00.000Z'));
